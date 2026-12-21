@@ -70,11 +70,14 @@ jobs:
       - name: Serving image answers
         run: |
           docker run -d --name api -p 8000:8000 -e TUNEWRIGHT_API_KEY=ci-key tunewright:ci
-          for i in $(seq 1 30); do curl -fsS localhost:8000/healthz && break; sleep 1; done
+          for i in $(seq 1 60); do curl -fsS localhost:8000/healthz && break; sleep 2; done
           curl -fsS -X POST localhost:8000/v1/classify -H 'x-api-key: ci-key' -H 'content-type: application/json' \
             -d '{"subject":"Where is my order","body":"Order #12345 has not arrived yet"}' | tee /tmp/out.json
           python -c "import json; r=json.load(open('/tmp/out.json'))['results'][0]; assert r['category'] in r['scores']"
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/v1/classify -d '{}')" = 401
+      - name: Container logs
+        if: failure()
+        run: docker logs api 2>&1 | tail -60
       - uses: actions/upload-artifact@v5
         with:
           name: reports

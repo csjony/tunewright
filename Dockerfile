@@ -12,6 +12,6 @@ RUN pip install .
 COPY artifacts/model ./model
 RUN useradd --uid 10001 --no-create-home tunewright
 USER tunewright
-ENV TUNEWRIGHT_MODEL_DIR=/app/model PORT=8000
+ENV TUNEWRIGHT_MODEL_DIR=/app/model PORT=8000 HF_HOME=/tmp/hf HOME=/tmp
 EXPOSE 8000
 CMD ["sh", "-c", "gunicorn --bind 0.0.0.0:${PORT} --workers 2 --timeout 60 'tunewright.serve:app_from_env()'"]
