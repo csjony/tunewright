@@ -9,8 +9,9 @@ COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 RUN pip install .
 
-COPY artifacts/model ./model
 RUN useradd --uid 10001 --no-create-home tunewright
+# The trainer writes weights readable by their owner only, so the service user owns the copy.
+COPY --chown=tunewright artifacts/model ./model
 USER tunewright
 ENV TUNEWRIGHT_MODEL_DIR=/app/model PORT=8000 HF_HOME=/tmp/hf HOME=/tmp
 EXPOSE 8000
