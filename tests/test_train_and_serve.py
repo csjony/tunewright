@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import pytest
+
+from tunewright.evaluate import run as run_eval
+from tunewright.predict import Classifier
+from tunewright.serve import create_app
+
+pytestmark = pytest.mark.slow
+
+
+def test_training_writes_adapter_and_merged_model(trained: tuple[Path, dict[str, Any]]) -> None:
+    out, metrics = trained
+    assert (out / "adapter" / "adapter_config.json").exists()
+    assert (out / "model" / "config.json").exists()
+    assert (out / "train_metrics.json").exists()
+    assert 0 < metrics["trainable_share"] < 0.2  # LoRA trains a small part of the model
+    losses = [h["train_loss"] for h in metrics["history"]]
+    assert losses[-1] < losses[0]
+    assert metrics["best_val_macro_f1"] > 0.7
+
+
+def test_classifier_and_eval_gate(
+    trained: tuple[Path, dict[str, Any]], sample_frame: pd.DataFrame, tmp_path: Path
+) -> None:
+    out, metrics = trained
+    clf = Classifier(out / "model")
+    assert clf.labels == metrics["labels"]
+    billing = sample_frame[(sample_frame["split"] == "train") & (sample_frame["label"] == "billing")]
+    preds = clf.predict(billing["text"].head(10).tolist())
+    assert sum(p.label == "billing" for p in preds) >= 9
+    pred = preds[0]
+    assert abs(sum(pred.scores.values()) - 1) < 1e-3
+
+    passed = run_eval(sample_frame, out / "model", tmp_path, min_macro_f1=0.5)
+    assert passed.passed
+    assert (tmp_path / "eval.md").exists()
+    failed = run_eval(sample_frame, out / "model", tmp_path, min_macro_f1=1.01)
+    assert not failed.passed
+
+
+@pytest.fixture(scope="module")
+def client(trained: tuple[Path, dict[str, Any]]) -> Any:
+    app = create_app(trained[0] / "model", api_key="secret", review_below=0.999)
+    return app.test_client()
+
+
+def test_health_needs_no_key(client: Any) -> None:
+    res = client.get("/healthz")
+    assert res.status_code == 200
+    assert "billing" in res.get_json()["labels"]
+
+
+def test_classify_single_and_batch(client: Any, sample_frame: pd.DataFrame) -> None:
+    headers = {"x-api-key": "secret"}
+    one = client.post(
+        "/v1/classify", json={"subject": "Where is my order", "body": "Order #12345 has not arrived"}, headers=headers
+    )
+    assert one.status_code == 200
+    [result] = one.get_json()["results"]
+    assert set(result) == {"category", "confidence", "needs_review", "scores"}
+    assert result["category"] in result["scores"]
+
+    # Training tickets the model has seen: it should get nearly all of them right through the API.
+    seen = sample_frame[(sample_frame["split"] == "train") & ~sample_frame["text"].str.contains("<")]
+    picks = seen.groupby("label").head(4)
+    batch = client.post("/v1/classify", json={"tickets": [{"body": t} for t in picks["text"]]}, headers=headers)
+    got = [r["category"] for r in batch.get_json()["results"]]
+    correct = sum(g == want for g, want in zip(got, picks["label"], strict=True))
+    assert correct >= len(picks) - 2
+
+
+def test_low_confidence_is_flagged_for_review(client: Any) -> None:
+    res = client.post("/v1/classify", json={"body": "hello, question about my thing"}, headers={"x-api-key": "secret"})
+    assert res.get_json()["results"][0]["needs_review"] is True
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ([1, 2], "JSON object"),
+        ({"tickets": []}, "non-empty"),
+        ({"tickets": [{"body": "x"}] * 33}, "at most 32"),
+        ({"subject": 3}, "must be strings"),
+        ({"body": "<p></p>"}, "no text"),
+        ({"body": "x" * 6000}, "longer than"),
+    ],
+)
+def test_bad_requests(client: Any, payload: Any, message: str) -> None:
+    res = client.post("/v1/classify", json=payload, headers={"x-api-key": "secret"})
+    assert res.status_code == 400
+    assert message in res.get_json()["error"]
+
+
+def test_requires_api_key(client: Any) -> None:
+    assert client.post("/v1/classify", json={"body": "help"}).status_code == 401
+    assert client.post("/v1/classify", json={"body": "help"}, headers={"x-api-key": "nope"}).status_code == 401

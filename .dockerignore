@@ -1,0 +1,7 @@
+.git
+.venv
+data
+reports
+tests
+**/__pycache__
+artifacts/adapter

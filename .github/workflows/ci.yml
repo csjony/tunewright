@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+
+  pipeline:
+    # The whole path on the sample export: Spark ETL, data checks, LoRA training,
+    # evaluation gate, then the serving image answering a real request.
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e .
+      - run: tunewright etl
+      - run: tunewright profile
+      - run: tunewright train
+      - run: tunewright evaluate --min-macro-f1 0.85
+      - name: Reports
+        run: cat reports/profile.md reports/eval.md >> "$GITHUB_STEP_SUMMARY"
+      - run: docker build -t tunewright:ci .
+      - name: Serving image answers
+        run: |
+          docker run -d --name api -p 8000:8000 -e TUNEWRIGHT_API_KEY=ci-key tunewright:ci
+          for i in $(seq 1 30); do curl -fsS localhost:8000/healthz && break; sleep 1; done
+          curl -fsS -X POST localhost:8000/v1/classify -H 'x-api-key: ci-key' -H 'content-type: application/json' \
+            -d '{"subject":"Where is my order","body":"Order #12345 has not arrived yet"}' | tee /tmp/out.json
+          python -c "import json; r=json.load(open('/tmp/out.json'))['results'][0]; assert r['category'] in r['scores']"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/v1/classify -d '{}')" = 401
+      - uses: actions/upload-artifact@v5
+        with:
+          name: reports
+          path: |
+            reports/
+            artifacts/train_metrics.json

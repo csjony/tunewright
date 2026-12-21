@@ -1,0 +1,118 @@
+"""Command line: etl, profile, train, evaluate, serve, or the whole pipeline."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+from pathlib import Path
+
+DEFAULTS = {"raw": "data/raw/tickets.jsonl", "processed": "data/processed", "artifacts": "artifacts"}
+
+
+def _etl(args: argparse.Namespace) -> int:
+    from tunewright import etl
+
+    stats = etl.run(args.input, args.output)
+    print(json.dumps(stats, indent=2, sort_keys=True))
+    return 0
+
+
+def _profile(args: argparse.Namespace) -> int:
+    from tunewright import profile
+
+    result = profile.run(args.processed, args.reports)
+    print(profile.to_markdown(result))
+    return 0 if result.ok else 1
+
+
+def _train(args: argparse.Namespace) -> int:
+    from tunewright import profile
+    from tunewright.train import TrainConfig, train
+
+    frame = profile.load_split_frame(args.processed)
+    checks = profile.profile(frame)
+    if not checks.ok and not args.skip_checks:
+        print("data checks failed, not training:\n- " + "\n- ".join(checks.failures), file=sys.stderr)
+        return 1
+    cfg = TrainConfig(
+        base=args.base,
+        epochs=args.epochs,
+        batch_size=args.batch_size,
+        learning_rate=args.learning_rate,
+        lora_r=args.lora_r,
+        max_length=args.max_length,
+    )
+    metrics = train(frame, cfg, args.artifacts)
+    print(json.dumps({k: metrics[k] for k in ("best_val_macro_f1", "epochs_run", "trainable_share", "seconds")}))
+    return 0
+
+
+def _evaluate(args: argparse.Namespace) -> int:
+    from tunewright import evaluate, profile
+
+    frame = profile.load_split_frame(args.processed)
+    result = evaluate.run(frame, Path(args.artifacts) / "model", args.reports, args.min_macro_f1)
+    print(f"test macro-F1 {result.macro_f1:.3f} (gate {args.min_macro_f1})")
+    return 0 if result.passed else 1
+
+
+def _serve(args: argparse.Namespace) -> int:
+    from tunewright.serve import create_app
+
+    app = create_app(Path(args.artifacts) / "model", api_key=args.api_key)
+    app.run(host=args.host, port=args.port)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="tunewright", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("etl", help="clean and split the raw export with Spark")
+    p.add_argument("--input", default=DEFAULTS["raw"])
+    p.add_argument("--output", default=DEFAULTS["processed"])
+    p.set_defaults(func=_etl)
+
+    p = sub.add_parser("profile", help="data checks with pandas")
+    p.add_argument("--processed", default=DEFAULTS["processed"])
+    p.add_argument("--reports", default="reports")
+    p.set_defaults(func=_profile)
+
+    p = sub.add_parser("train", help="LoRA fine-tune")
+    p.add_argument("--processed", default=DEFAULTS["processed"])
+    p.add_argument("--artifacts", default=DEFAULTS["artifacts"])
+    p.add_argument("--base", default="tiny", help="'tiny' (offline) or a Hugging Face model id")
+    p.add_argument("--epochs", type=int, default=8)
+    p.add_argument("--batch-size", type=int, default=32)
+    p.add_argument("--learning-rate", type=float, default=3e-3)
+    p.add_argument("--lora-r", type=int, default=8)
+    p.add_argument("--max-length", type=int, default=96)
+    p.add_argument("--skip-checks", action="store_true")
+    p.set_defaults(func=_train)
+
+    p = sub.add_parser("evaluate", help="score the test split and apply the gate")
+    p.add_argument("--processed", default=DEFAULTS["processed"])
+    p.add_argument("--artifacts", default=DEFAULTS["artifacts"])
+    p.add_argument("--reports", default="reports")
+    p.add_argument("--min-macro-f1", type=float, default=0.85)
+    p.set_defaults(func=_evaluate)
+
+    p = sub.add_parser("serve", help="development server (use gunicorn in production)")
+    p.add_argument("--artifacts", default=DEFAULTS["artifacts"])
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--api-key", default=None)
+    p.set_defaults(func=_serve)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.WARNING)
+    args = build_parser().parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
