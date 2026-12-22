@@ -1,0 +1,8 @@
+[
+  {"subject": "Where is my order", "body": "Order #48213 was due on Monday and the tracking page has not changed for four days."},
+  {"subject": "Charged twice", "body": "My card shows two payments for the December invoice. Please refund one of them."},
+  {"subject": "Can't log in", "body": "The reset link in your email says it has expired, every time I try."},
+  {"subject": "Export crashes", "body": "Clicking Export on the reports page shows a blank screen and nothing downloads."},
+  {"subject": "Idea: dark mode", "body": "Would love a dark theme for the dashboard, my team works late."},
+  {"subject": "Question", "body": "Hi, quick question about my account and the last parcel, can someone call me?"}
+]

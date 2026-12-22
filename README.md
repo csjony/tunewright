@@ -22,6 +22,8 @@ Flask API (gunicorn, Docker): POST /v1/classify
 
 > Portfolio project, built with AI-assisted engineering. The sample data is made up (see below).
 
+**[See it working](https://csjony.github.io/tunewright/)**: CI runs the whole pipeline, starts the serving container, and publishes its answers to sample tickets with the evaluation and data reports.
+
 ## Quick start
 
 ```bash

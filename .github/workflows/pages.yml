@@ -1,0 +1,52 @@
+name: Demo site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e . markdown
+      - name: Train and gate the model on the sample export
+        run: |
+          tunewright etl
+          tunewright profile
+          tunewright train
+          tunewright evaluate --min-macro-f1 0.85
+      - name: Serve it and build the page from real answers
+        run: |
+          docker build -t tunewright:demo .
+          docker run -d --name api -p 8000:8000 -e TUNEWRIGHT_API_KEY=demo-key tunewright:demo
+          for i in $(seq 1 60); do curl -fsS localhost:8000/healthz && break; sleep 2; done
+          python demo/build.py http://localhost:8000 demo-key site
+      - if: failure()
+        run: docker logs api 2>&1 | tail -60
+      - name: Publish to GitHub Pages
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cd site
+          touch .nojekyll
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898283+github-actions[bot]@users.noreply.github.com" commit -qm "Demo site for ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages

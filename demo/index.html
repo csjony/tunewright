@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tunewright: a support ticket classifier, from raw export to API</title>
+<meta name="description" content="A Spark ETL, data checks, a LoRA fine-tune and an evaluation gate that turn a helpdesk export into a ticket classifier served over HTTP.">
+<link rel="stylesheet" href="demo.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="./">Tunewright <small>ticket classifier</small></a>
+  <nav><a href="https://github.com/csjony/tunewright">Source on GitHub</a></nav>
+</div></header>
+<main class="wrap">
+  <section class="hero">
+    <h1>From a messy helpdesk export to a classifier you can call.</h1>
+    <p>Tunewright cleans a raw ticket export with Spark, checks the data with pandas, fine-tunes a small transformer with LoRA, blocks the release if test-set macro-F1 is too low, and serves the model over HTTP. Tickets it is unsure about are flagged for a person.</p>
+    <div class="chips"><span class="chip">PySpark</span><span class="chip">pandas</span><span class="chip">PyTorch</span><span class="chip">Hugging Face Transformers</span><span class="chip">PEFT LoRA</span><span class="chip">Flask, gunicorn</span><span class="chip">Docker</span></div>
+  </section>
+  <section>
+    <h2>Real answers from the model CI just trained</h2>
+    <p class="muted">CI ran the whole pipeline on the made-up sample export, started the serving container and sent it these tickets.</p>
+    <table class="tickets"><tr><th>Ticket</th><th>Category</th><th>Confidence</th><th></th></tr>{{ROWS}}</table>
+  </section>
+  <section class="md" style="margin-top:26px">
+    {{REPORTS}}
+  </section>
+</main>
+<footer class="wrap">Tunewright is a portfolio project by Md. Jamshedul Hoque, built with AI-assisted engineering. The sample data is made up.</footer>
+</body>
+</html>
