@@ -96,9 +96,10 @@ h3 { font-size: 15px; margin: 0 0 10px; }
 .stat.ok b { color: var(--ok); }
 .stat.bad b { color: var(--err); }
 .stat.warn b { color: var(--warn); }
-.classes td, .classes th { white-space: nowrap; }
+.classes td, .classes th { white-space: nowrap; padding: 7px 5px; }
+.classes th { font-size: 11px; }
 .classes td span { font-size: 12px; color: var(--muted); margin-left: 6px; }
-.mini { display: inline-block; width: 70px; height: 7px; background: var(--panel-2); border-radius: 4px; overflow: hidden; vertical-align: middle; }
+.mini { display: inline-block; width: 44px; height: 7px; background: var(--panel-2); border-radius: 4px; overflow: hidden; vertical-align: middle; }
 .mini i { display: block; height: 100%; background: var(--accent); }
 .matrix { border-collapse: separate; border-spacing: 3px; font-size: 13px; }
 .matrix th { font-size: 11px; text-transform: none; letter-spacing: 0; padding: 4px; border: 0; text-align: center; }

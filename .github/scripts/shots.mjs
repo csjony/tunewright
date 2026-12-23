@@ -28,8 +28,7 @@ await page.waitForTimeout(700);
 const label = await page.locator("#label").textContent();
 console.log("typed ticket ->", label);
 
-await page.locator("#quality").scrollIntoViewIfNeeded();
-await page.evaluate(() => window.scrollBy(0, -20));
+await page.evaluate(() => { document.activeElement.blur(); document.getElementById("quality").scrollIntoView({ block: "start" }); window.scrollBy(0, -20); });
 await page.waitForTimeout(300);
 await page.screenshot({ path: `${out}/quality.png` });
 
@@ -39,8 +38,7 @@ await page.evaluate(() => document.getElementById("threshold").scrollIntoView({ 
 await page.waitForTimeout(300);
 await page.screenshot({ path: `${out}/threshold.png` });
 
-await page.locator("#pipeline").scrollIntoViewIfNeeded();
-await page.evaluate(() => window.scrollBy(0, -20));
+await page.evaluate(() => { document.getElementById("pipeline").scrollIntoView({ block: "start" }); window.scrollBy(0, -20); });
 await page.waitForTimeout(300);
 await page.screenshot({ path: `${out}/pipeline.png` });
 

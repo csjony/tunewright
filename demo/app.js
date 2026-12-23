@@ -168,7 +168,10 @@ function quality() {
   ].map(([b, s, c]) => `<div class="stat ${c || ""}"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
 
   const bar = (x) => `<div class="mini"><i style="width:${(100 * x).toFixed(1)}%"></i></div><span>${x.toFixed(2)}</span>`;
-  $("classes").innerHTML = `<tr><th>Category</th><th>Precision</th><th>Recall</th><th>F1</th><th>Tickets</th></tr>` +
+  if (ev.macro_f1 >= 0.99) {
+    $("metrics").insertAdjacentHTML("afterend", `<p class="muted small" style="margin-top:10px">The made-up sample export is built from ticket templates, so its test split is easy for the model. The example tickets at the top, written in new words, are the harder test, and the model misreads some of them.</p>`);
+  }
+  $("classes").innerHTML = `<tr><th>Category</th><th>Precision</th><th>Recall</th><th>F1</th><th>n</th></tr>` +
     rows.map((r) => `<tr><td>${esc(nice(r.l))}</td><td>${bar(r.p)}</td><td>${bar(r.r)}</td><td>${bar(r.f)}</td><td>${r.support}</td></tr>`).join("");
 
   const max = Math.max(...m.flat());
