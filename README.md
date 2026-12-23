@@ -1,32 +1,48 @@
+<div align="center">
+
 # Tunewright
 
-Tunewright turns a raw helpdesk export into a support ticket classifier you can call over HTTP. It routes each ticket to billing, account access, bug report, feature request or shipping, and flags the ones it is unsure about for a person to read.
+**From a raw helpdesk export to a served ticket classifier: Spark ETL, data checks, LoRA fine-tuning, an evaluation gate, a Flask API and ONNX in the browser.**
 
-The whole path is in one repository and runs on a laptop CPU in about a minute:
+<p><a href="https://csjony.github.io/tunewright/"><img alt="Try the model" src="https://img.shields.io/badge/Try%20the%20model-in%20your%20browser-1e293b?style=for-the-badge"></a></p>
 
-```
-raw export (JSON lines)
-   │  Spark: clean text, strip personal details, fix labels, drop duplicates, split by text hash
-   ▼
-Parquet (train / validation / test)
-   │  pandas: class balance, leakage, leftover personal data, minimum examples per class
-   ▼
-LoRA fine-tune (PEFT): adapter weights + merged model, early stopping on validation macro-F1
-   │
-   ▼
-evaluation gate on the test split (per-class report, confusion matrix, common mistakes)
-   │
-   ▼
-Flask API (gunicorn, Docker): POST /v1/classify      ONNX export (checked against PyTorch)
-```
+<p><a href="https://github.com/csjony/tunewright/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/csjony/tunewright/actions/workflows/ci.yml/badge.svg"></a>
+<a href="https://github.com/csjony/tunewright/actions/workflows/pages.yml"><img alt="Demo site build" src="https://github.com/csjony/tunewright/actions/workflows/pages.yml/badge.svg"></a><br>
+<img alt="Python" src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white">
+<img alt="Apache Spark" src="https://img.shields.io/badge/Apache%20Spark-E25A1C?style=flat-square&logo=apachespark&logoColor=white">
+<img alt="pandas" src="https://img.shields.io/badge/pandas-150458?style=flat-square&logo=pandas&logoColor=white">
+<img alt="PyTorch" src="https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white">
+<img alt="LoRA (PEFT)" src="https://img.shields.io/badge/LoRA%20%28PEFT%29-FFD21E?style=flat-square">
+<img alt="Flask" src="https://img.shields.io/badge/Flask-000000?style=flat-square&logo=flask&logoColor=white">
+<img alt="ONNX" src="https://img.shields.io/badge/ONNX-005CED?style=flat-square&logo=onnx&logoColor=white">
+<img alt="license MIT" src="https://img.shields.io/badge/license%20MIT-64748b?style=flat-square"></p>
 
-> Portfolio project, built with AI-assisted engineering. The sample data is made up (see below).
+</div>
 
-**[Try the model in your browser](https://csjony.github.io/tunewright/)**: CI runs the whole pipeline on every push, exports the model to ONNX and publishes it with [ONNX Runtime Web](https://onnxruntime.ai/), so you can type a ticket and see where it goes, with each category's score and the words that decided it. The page checks on load that the browser model answers exactly like the Docker container did, and lets you explore the test results: per-category precision and recall, a confusion matrix you can click to read the misrouted tickets, and a slider for the review threshold that shows how many tickets get routed automatically and how many of those go to the wrong team.
+> Portfolio project, built with AI-assisted engineering. I designed it, reviewed every file and can walk through any part of it. The sample data is made up.
 
-| Try a ticket | Pick the review threshold |
-|---|---|
-| [![A ticket classified in the browser, with scores and the words that decided it](https://csjony.github.io/tunewright/shots/try.png)](https://csjony.github.io/tunewright/) | [![Coverage and accuracy by threshold on the test split](https://csjony.github.io/tunewright/shots/threshold.png)](https://csjony.github.io/tunewright/#threshold) |
+![Tunewright walkthrough: classify a ticket in the browser, pick the review threshold, the pipeline and model quality](docs/walkthrough.gif)
+
+It routes each ticket to billing, account access, bug report, feature request or shipping, and flags the ones it is unsure about for a person to read. The whole path runs on a laptop CPU in about a minute, and CI runs it on every push.
+
+## For reviewers
+
+**What it shows, in 30 seconds**
+
+- Data engineering before modelling: Spark cleaning, personal data stripped, labels fixed, duplicates dropped and a leak-free split by text hash.
+- Data quality checks in pandas that stop the run when the data is wrong.
+- Parameter-efficient fine-tuning with LoRA, early stopping and a test-set gate on macro-F1.
+- Serving: a Flask API with gunicorn and Docker, and an ONNX export checked against PyTorch.
+
+**Code worth reading**
+
+| File | Why |
+| --- | --- |
+| [`src/tunewright/etl.py`](src/tunewright/etl.py#L68) | The Spark transform: cleaning, de-duplication and the split |
+| [`src/tunewright/profile.py`](src/tunewright/profile.py) | Data checks: balance, leakage and leftover personal data |
+| [`src/tunewright/train.py`](src/tunewright/train.py) | LoRA fine-tuning with early stopping |
+| [`src/tunewright/evaluate.py`](src/tunewright/evaluate.py) | The evaluation gate |
+| [`src/tunewright/serve.py`](src/tunewright/serve.py) | The Flask API |
 
 ## Quick start
 
