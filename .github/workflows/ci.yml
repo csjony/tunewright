@@ -22,7 +22,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,export]"
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy
@@ -40,7 +40,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,export]"
       - run: pytest -q
 
   pipeline:

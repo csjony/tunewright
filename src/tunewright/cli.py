@@ -58,6 +58,17 @@ def _evaluate(args: argparse.Namespace) -> int:
     return 0 if result.passed else 1
 
 
+def _export(args: argparse.Namespace) -> int:
+    from tunewright import profile
+    from tunewright.export import export_onnx
+
+    frame = profile.load_split_frame(args.processed)
+    texts = frame[frame["split"] == "test"]["text"].head(64).tolist()
+    meta = export_onnx(Path(args.artifacts) / "model", args.out, texts, max_length=args.max_length)
+    print(json.dumps({k: meta[k] for k in ("labels", "bytes", "checked_texts", "max_logit_diff")}))
+    return 0
+
+
 def _serve(args: argparse.Namespace) -> int:
     from tunewright.serve import create_app
 
@@ -98,6 +109,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--reports", default="reports")
     p.add_argument("--min-macro-f1", type=float, default=0.85)
     p.set_defaults(func=_evaluate)
+
+    p = sub.add_parser("export", help="export the model to ONNX, checked against PyTorch")
+    p.add_argument("--processed", default=DEFAULTS["processed"])
+    p.add_argument("--artifacts", default=DEFAULTS["artifacts"])
+    p.add_argument("--out", default="artifacts/onnx")
+    p.add_argument("--max-length", type=int, default=96)
+    p.set_defaults(func=_export)
 
     p = sub.add_parser("serve", help="development server (use gunicorn in production)")
     p.add_argument("--artifacts", default=DEFAULTS["artifacts"])

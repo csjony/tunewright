@@ -26,13 +26,14 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e . markdown
+      - run: pip install -e ".[export]" markdown
       - name: Train and gate the model on the sample export
         run: |
           tunewright etl
           tunewright profile
           tunewright train
           tunewright evaluate --min-macro-f1 0.85
+          tunewright export --out site/model
       - name: Serve it and build the page from real answers
         run: |
           docker build -t tunewright:demo .
@@ -41,6 +42,16 @@ jobs:
           python demo/build.py http://localhost:8000 demo-key site
       - if: failure()
         run: docker logs api 2>&1 | tail -60
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Check the page in a browser and take screenshots
+        run: |
+          npm i --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+          (cd site && python -m http.server 8080 >/dev/null 2>&1 &)
+          mkdir -p site/shots
+          node .github/scripts/shots.mjs http://127.0.0.1:8080/ site/shots
       - name: Publish to GitHub Pages
         if: github.ref == 'refs/heads/main'
         run: |

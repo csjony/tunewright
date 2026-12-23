@@ -3,30 +3,90 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tunewright: a support ticket classifier, from raw export to API</title>
-<meta name="description" content="A Spark ETL, data checks, a LoRA fine-tune and an evaluation gate that turn a helpdesk export into a ticket classifier served over HTTP.">
+<title>Tunewright: a support ticket classifier you can try in your browser</title>
+<meta name="description" content="A Spark ETL, data checks, a LoRA fine-tune and an evaluation gate turn a helpdesk export into a ticket classifier, served over HTTP and exported to ONNX. Try the model CI just trained, running in your browser.">
 <link rel="stylesheet" href="demo.css">
 </head>
 <body>
 <header class="top"><div class="wrap">
   <a class="brand" href="./">Tunewright <small>ticket classifier</small></a>
-  <nav><a href="https://github.com/csjony/tunewright">Source on GitHub</a></nav>
+  <nav><a href="#try">Try it</a><a href="#quality">Quality</a><a href="#threshold">Review threshold</a><a href="#pipeline">Pipeline</a><a href="https://github.com/csjony/tunewright">Source on GitHub</a></nav>
 </div></header>
 <main class="wrap">
   <section class="hero">
-    <h1>From a messy helpdesk export to a classifier you can call.</h1>
-    <p>Tunewright cleans a raw ticket export with Spark, checks the data with pandas, fine-tunes a small transformer with LoRA, blocks the release if test-set macro-F1 is too low, and serves the model over HTTP. Tickets it is unsure about are flagged for a person.</p>
-    <div class="chips"><span class="chip">PySpark</span><span class="chip">pandas</span><span class="chip">PyTorch</span><span class="chip">Hugging Face Transformers</span><span class="chip">PEFT LoRA</span><span class="chip">Flask, gunicorn</span><span class="chip">Docker</span></div>
+    <h1>Route support tickets with a model you trained yourself.</h1>
+    <p>Tunewright cleans a raw helpdesk export with Spark, checks the data with pandas, fine-tunes a small transformer with LoRA, blocks the release if test-set macro-F1 is too low, and serves it over HTTP. Below is the model CI trained on this commit, exported to ONNX and running in your browser.</p>
+    <div class="chips"><span class="chip">PySpark</span><span class="chip">pandas</span><span class="chip">PyTorch</span><span class="chip">Transformers</span><span class="chip">PEFT LoRA</span><span class="chip">ONNX Runtime</span><span class="chip">Flask, gunicorn</span><span class="chip">Docker</span></div>
   </section>
+
+  <section id="try" class="grid two try">
+    <div class="panel">
+      <h2>Write a ticket</h2>
+      <label for="subject">Subject</label>
+      <input id="subject" autocomplete="off" value="Where is my order">
+      <label for="body" style="margin-top:12px">Message</label>
+      <textarea id="body" rows="5">Order #48213 was due on Monday and the tracking page has not changed for four days.</textarea>
+      <p class="muted small" style="margin:12px 0 6px">Or try one of these:</p>
+      <div id="examples" class="examples"></div>
+    </div>
+    <div class="panel result" aria-live="polite">
+      <div id="status" class="muted small">Loading the model…</div>
+      <div id="answer" hidden>
+        <div class="verdict"><span class="muted small">Goes to</span><b id="label"></b><span id="badge" class="badge"></span></div>
+        <div id="scores" class="scores"></div>
+        <h3>What it read</h3>
+        <p id="words" class="words"></p>
+        <p class="muted small" id="explain"></p>
+      </div>
+    </div>
+  </section>
+  <p class="muted small" id="parity"></p>
+
+  <section id="quality">
+    <h2>How good is it</h2>
+    <p class="muted">Scored on the test split: tickets the model never saw while training, split by a hash of the text so the same ticket can't sit in two splits. CI refuses to publish a model under the macro-F1 gate.</p>
+    <div id="metrics" class="stats"></div>
+    <div class="grid two" style="margin-top:16px">
+      <div class="panel">
+        <h3>Per category</h3>
+        <table id="classes" class="classes"></table>
+      </div>
+      <div class="panel">
+        <h3>Where it goes wrong <span class="muted small">click a cell to read the tickets</span></h3>
+        <div id="confusion"></div>
+      </div>
+    </div>
+    <div id="cell" class="panel cell" hidden></div>
+  </section>
+
+  <section id="threshold" class="panel">
+    <h2>Pick the review threshold</h2>
+    <p class="muted">The API routes a ticket when the model is at least this sure and flags the rest for a person. Higher means fewer wrong routes and more reading. These numbers are the test split's.</p>
+    <div class="threshold">
+      <div>
+        <label for="cut">Route automatically when confidence is at least <b id="cutv"></b></label>
+        <input id="cut" type="range" min="0.3" max="0.99" step="0.01" value="0.6">
+        <div id="cutstats" class="stats" style="margin-top:14px"></div>
+      </div>
+      <div id="curve" class="curve"></div>
+    </div>
+  </section>
+
+  <section id="pipeline">
+    <h2>From export to API</h2>
+    <div id="steps" class="steps"></div>
+    <div class="grid two" style="margin-top:16px">
+      <div class="panel"><h3>Training <span class="muted small">validation macro-F1 and training loss per epoch</span></h3><div id="training"></div></div>
+      <div class="panel"><h3>Answers from the Docker container</h3><p class="muted small">CI started the serving image and sent it the example tickets. The browser model above gives the same answers.</p><table id="api" class="api"></table></div>
+    </div>
+  </section>
+
   <section>
-    <h2>Real answers from the model CI just trained</h2>
-    <p class="muted">CI ran the whole pipeline on the made-up sample export, started the serving container and sent it these tickets, written in new words. These are its unedited answers. The sample export is small and built from 25 ticket templates, so the model still misreads some new phrasings; a real helpdesk export with thousands of tickets is what it is built for.</p>
-    <table class="tickets"><tr><th>Ticket</th><th>Category</th><th>Confidence</th><th></th></tr>{{ROWS}}</table>
-  </section>
-  <section class="md" style="margin-top:26px">
-    {{REPORTS}}
+    <details class="panel md"><summary>The full evaluation and data reports from this run</summary>{{REPORTS}}</details>
   </section>
 </main>
-<footer class="wrap">Tunewright is a portfolio project by Md. Jamshedul Hoque, built with AI-assisted engineering. The sample data is made up.</footer>
+<footer class="wrap">Tunewright is a portfolio project by Md. Jamshedul Hoque, built with AI-assisted engineering. The sample tickets are made up and come from a small set of templates, so the model still misreads some new phrasings; a real helpdesk export with thousands of tickets is what it is built for.</footer>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

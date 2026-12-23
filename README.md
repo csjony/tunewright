@@ -17,12 +17,16 @@ LoRA fine-tune (PEFT): adapter weights + merged model, early stopping on validat
 evaluation gate on the test split (per-class report, confusion matrix, common mistakes)
    │
    ▼
-Flask API (gunicorn, Docker): POST /v1/classify
+Flask API (gunicorn, Docker): POST /v1/classify      ONNX export (checked against PyTorch)
 ```
 
 > Portfolio project, built with AI-assisted engineering. The sample data is made up (see below).
 
-**[See it working](https://csjony.github.io/tunewright/)**: CI runs the whole pipeline, starts the serving container, and publishes its answers to sample tickets with the evaluation and data reports.
+**[Try the model in your browser](https://csjony.github.io/tunewright/)**: CI runs the whole pipeline on every push, exports the model to ONNX and publishes it with [ONNX Runtime Web](https://onnxruntime.ai/), so you can type a ticket and see where it goes, with each category's score and the words that decided it. The page checks on load that the browser model answers exactly like the Docker container did, and lets you explore the test results: per-category precision and recall, a confusion matrix you can click to read the misrouted tickets, and a slider for the review threshold that shows how many tickets get routed automatically and how many of those go to the wrong team.
+
+| Try a ticket | Pick the review threshold |
+|---|---|
+| [![A ticket classified in the browser, with scores and the words that decided it](https://csjony.github.io/tunewright/shots/try.png)](https://csjony.github.io/tunewright/) | [![Coverage and accuracy by threshold on the test split](https://csjony.github.io/tunewright/shots/threshold.png)](https://csjony.github.io/tunewright/#threshold) |
 
 ## Quick start
 
@@ -32,6 +36,7 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu   # or a CUDA
 pip install -e ".[dev]"
 
 make pipeline        # etl, profile, train, evaluate
+tunewright export    # ONNX model, vocabulary and settings in artifacts/onnx (pip install -e ".[export]")
 make serve           # gunicorn on 127.0.0.1:8000
 ```
 
@@ -72,6 +77,8 @@ tunewright train --base distilbert-base-uncased --learning-rate 2e-4 --epochs 4 
 
 **Serving** ([serve.py](src/tunewright/serve.py)). Flask app factory behind gunicorn. Validates input (object shape, string fields, batch size, length), checks an optional `x-api-key` in constant time, logs each request with its latency, and marks predictions under `TUNEWRIGHT_REVIEW_BELOW` (default 0.6) with `needs_review: true` so they can go to a person instead of being routed automatically. `GET /healthz` lists the labels the loaded model knows.
 
+**ONNX export** (`tunewright export`, [export.py](src/tunewright/export.py)). Exports the merged model to ONNX (any batch size and length), runs ONNX Runtime and PyTorch side by side on real test texts and refuses to write the files if their logits differ by more than 1e-4, then saves the vocabulary in id order and a `model.json` with the labels, special token ids, maximum length and review threshold. That is everything a runtime without PyTorch needs: the demo page tokenizes in JavaScript and runs the model with ONNX Runtime Web, and the published page checks on load that it answers like the API container.
+
 ## The sample data
 
 `data/raw/tickets.jsonl` holds 2,460 made-up tickets from [scripts/make_sample_data.py](scripts/make_sample_data.py). It is built to have the problems a real export has: HTML, e-mail addresses and phone numbers in the text, upper-case shouting, empty tickets, unknown and inconsistently written labels, and tickets sent twice. On it the pipeline drops 58 rows with no usable label, 48 with too little text and 131 duplicates, keeping 2,223 (1,767 train, 225 validation, 231 test).
@@ -109,7 +116,9 @@ src/tunewright/
   predict.py    load a model directory and classify
   evaluate.py   test-set report and gate
   serve.py      Flask API
-  cli.py        tunewright etl | profile | train | evaluate | serve
+  export.py     ONNX export, checked against PyTorch
+  cli.py        tunewright etl | profile | train | evaluate | export | serve
+demo/           the demo page: build script, browser tokenizer and ONNX Runtime Web app
 scripts/make_sample_data.py
 tests/
 ```

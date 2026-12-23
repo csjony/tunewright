@@ -104,3 +104,24 @@ def test_bad_requests(client: Any, payload: Any, message: str) -> None:
 def test_requires_api_key(client: Any) -> None:
     assert client.post("/v1/classify", json={"body": "help"}).status_code == 401
     assert client.post("/v1/classify", json={"body": "help"}, headers={"x-api-key": "nope"}).status_code == 401
+
+
+def test_onnx_export_answers_like_pytorch(
+    trained: tuple[Path, dict[str, Any]], sample_frame: pd.DataFrame, tmp_path: Path
+) -> None:
+    pytest.importorskip("onnxruntime")
+    import json
+
+    from tunewright.export import export_onnx
+
+    out, metrics = trained
+    texts = sample_frame["text"].head(24).tolist()
+    meta = export_onnx(out / "model", tmp_path, texts, review_below=0.7)
+
+    assert meta["labels"] == metrics["labels"]
+    assert meta["max_logit_diff"] < 1e-4
+    assert meta["review_below"] == 0.7
+    vocab = json.loads((tmp_path / "vocab.json").read_text())
+    assert vocab[meta["special"]["cls"]] == "[CLS]"
+    assert vocab[meta["special"]["unk"]] == "[UNK]"
+    assert (tmp_path / "model.onnx").stat().st_size == meta["bytes"]
