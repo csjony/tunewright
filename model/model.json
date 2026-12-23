@@ -1,0 +1,22 @@
+{
+  "labels": [
+    "account_access",
+    "billing",
+    "bug_report",
+    "feature_request",
+    "shipping"
+  ],
+  "max_length": 96,
+  "review_below": 0.6,
+  "lowercase": true,
+  "special": {
+    "cls": 2,
+    "sep": 3,
+    "pad": 0,
+    "unk": 1
+  },
+  "opset": 17,
+  "checked_texts": 64,
+  "max_logit_diff": 1.1920928955078125e-06,
+  "bytes": 500483
+}
