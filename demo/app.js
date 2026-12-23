@@ -229,7 +229,7 @@ function threshold() {
       <path class="acc" d="${line("accuracy")}"/><path class="cov" d="${line("coverage")}"/>
       <line class="cut" x1="${x(c)}" x2="${x(c)}" y1="${T}" y2="${H - B}"/>
       <circle class="acc" cx="${x(c)}" cy="${y(s.accuracy)}" r="5"/><circle class="cov" cx="${x(c)}" cy="${y(s.coverage)}" r="5"/>
-      <text x="${W - R}" y="${H - 10}" text-anchor="end" class="axis">threshold</text></svg>
+</svg>
       <div class="legend"><span><i class="acc"></i>accuracy of routed tickets</span><span><i class="cov"></i>share routed automatically</span><span><i class="cutk"></i>the API's default is ${pct(meta.review_below)}</span></div>`;
   }
   $("cut").value = meta.review_below;

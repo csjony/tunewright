@@ -117,7 +117,7 @@ h3 { font-size: 15px; margin: 0 0 10px; }
 .threshold { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 24px; align-items: center; }
 @media (max-width: 860px) { .threshold { grid-template-columns: 1fr; } }
 .threshold label { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); }
-input[type=range] { padding: 0; accent-color: var(--accent); background: none; border: 0; }
+input[type=range] { padding: 0; accent-color: var(--accent); background: none; border: 0; outline: none; }
 .curve svg, #training svg { width: 100%; height: auto; display: block; }
 svg text { fill: var(--muted); font-size: 11px; }
 svg .grid { stroke: var(--line); }
@@ -137,7 +137,7 @@ svg .cut { stroke: var(--text); stroke-dasharray: 3 3; opacity: .6; }
 .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .step { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 14px 12px; }
 .step .n { position: absolute; top: 12px; right: 12px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--panel-2); color: var(--muted); font-size: 12px; font-weight: 700; }
-.step h3 { margin: 0 0 4px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.step h3 { padding-right: 26px; margin: 0 0 4px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
 .step b { display: block; font-size: 16px; margin-bottom: 4px; }
 .step p { margin: 0; font-size: 12.5px; color: var(--muted); }
 .api td { font-size: 13px; }
