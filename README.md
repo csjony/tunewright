@@ -19,7 +19,7 @@
 
 </div>
 
-> Portfolio project, built with AI-assisted engineering.. The sample data is made up.
+> Portfolio project, built with AI-assisted engineering. The sample data is made up.
 
 ![Tunewright walkthrough: classify a ticket in the browser, pick the review threshold, the pipeline and model quality](docs/walkthrough.gif)
 
