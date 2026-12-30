@@ -10,6 +10,8 @@ from pathlib import Path
 
 DEFAULTS = {
     "raw": "data/raw/tickets.jsonl",
+    # Three layers and 17M parameters: small enough to train on a laptop CPU.
+    "base": "sentence-transformers/paraphrase-MiniLM-L3-v2",
     "unseen": "data/unseen/tickets.jsonl",
     "processed": "data/processed",
     "artifacts": "artifacts",
@@ -117,11 +119,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("train", help="LoRA fine-tune")
     p.add_argument("--processed", default=DEFAULTS["processed"])
     p.add_argument("--artifacts", default=DEFAULTS["artifacts"])
-    p.add_argument("--base", default="tiny", help="'tiny' (offline) or a Hugging Face model id")
-    p.add_argument("--epochs", type=int, default=8)
+    p.add_argument("--base", default=DEFAULTS["base"], help="a Hugging Face model id, or 'tiny' (offline)")
+    p.add_argument("--epochs", type=int, default=6)
     p.add_argument("--batch-size", type=int, default=32)
-    p.add_argument("--learning-rate", type=float, default=3e-3)
-    p.add_argument("--lora-r", type=int, default=8)
+    p.add_argument("--learning-rate", type=float, default=1e-3)
+    p.add_argument("--lora-r", type=int, default=16)
     p.add_argument("--max-length", type=int, default=96)
     p.add_argument("--skip-checks", action="store_true")
     p.set_defaults(func=_train)

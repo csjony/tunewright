@@ -8,7 +8,8 @@ import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-RAW = ROOT / "data" / "raw" / "tickets.jsonl"
+# Short, plain tickets that the tiny offline model can learn in seconds.
+RAW = ROOT / "tests" / "fixtures" / "tickets.jsonl"
 
 
 @pytest.fixture(scope="session")

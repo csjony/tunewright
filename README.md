@@ -83,7 +83,7 @@ Send up to 32 tickets at once as `{"tickets": [{"subject": "...", "body": "..."}
 - `artifacts/model/` the adapter merged into the base, plus the tokenizer, which is what serving loads, so inference needs no PEFT;
 - `artifacts/train_metrics.json` per-epoch loss and validation scores, trainable vs total parameters.
 
-`--base tiny` (the default) builds a small BERT-style model and a word-level tokenizer from the training texts, fully offline, so tests and CI need no downloads. For a real run, pass a Hugging Face model id; target modules are known for BERT, RoBERTa, DistilBERT and DeBERTa-v2:
+The default base is [paraphrase-MiniLM-L3-v2](https://huggingface.co/sentence-transformers/paraphrase-MiniLM-L3-v2), small enough to train on a laptop CPU. Any Hugging Face model id works; target modules are known for BERT, RoBERTa, DistilBERT and DeBERTa-v2. `--base tiny` builds a small untrained model and a word-level tokenizer from the training texts, fully offline, which is what the tests use:
 
 ```bash
 tunewright train --base distilbert-base-uncased --learning-rate 2e-4 --epochs 4 --max-length 128

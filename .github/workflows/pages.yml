@@ -32,7 +32,7 @@ jobs:
           tunewright etl
           tunewright profile
           # MiniLM (17M parameters) knows English already; LoRA teaches it these five categories.
-          tunewright train --base sentence-transformers/paraphrase-MiniLM-L3-v2 --learning-rate 1e-3 --lora-r 16 --epochs 6
+          tunewright train
           tunewright evaluate --min-macro-f1 0.9
           tunewright score
           tunewright export --out site/model --int8
