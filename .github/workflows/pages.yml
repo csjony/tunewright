@@ -31,8 +31,8 @@ jobs:
         run: |
           tunewright etl
           tunewright profile
-          # BERT-mini knows English already; LoRA teaches it these five categories.
-          tunewright train --base google/bert_uncased_L-4_H-256_A-4 --learning-rate 2e-3 --lora-r 16 --epochs 10
+          # MiniLM (17M parameters) knows English already; LoRA teaches it these five categories.
+          tunewright train --base sentence-transformers/paraphrase-MiniLM-L3-v2 --learning-rate 1e-3 --lora-r 16 --epochs 6
           tunewright evaluate --min-macro-f1 0.9
           tunewright score
           tunewright export --out site/model --int8
