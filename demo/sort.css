@@ -9,7 +9,7 @@ h1, h2, h3, p, ol { margin: 0; } button, input, textarea { font: inherit; color:
 :focus-visible { outline: 3px solid #2f5bd8; outline-offset: 2px; }
 header { display: flex; justify-content: space-between; padding-top: 18px !important; } .brand { font-weight: 700; background: var(--yellow); padding: 1px 9px; }
 h1 { font-size: clamp(1.8rem, 4vw, 3rem); font-weight: 700; letter-spacing: -0.045em; line-height: 1.06; padding: 34px 0 24px; } h2 { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.035em; line-height: 1.2; }
-.muted { color: var(--muted); }
+.muted { color: var(--muted); text-wrap: pretty; }
 
 .sorter { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 0 44px; align-items: start; }
 .ticket { background: var(--yellow); padding: 24px 26px 26px; -webkit-mask: radial-gradient(circle 9px at 100% 50%, #0000 98%, #000) 0 0 / 100% 30px; mask: radial-gradient(circle 9px at 100% 50%, #0000 98%, #000) 0 0 / 100% 30px; }
@@ -21,7 +21,7 @@ h1 { font-size: clamp(1.8rem, 4vw, 3rem); font-weight: 700; letter-spacing: -0.0
 .bin { font-size: 0.92rem; line-height: 1.2; } .bin span { display: block; margin-top: 7px; min-height: 2.4em; } .bin.best span { font-weight: 700; }
 .bin i { position: relative; display: block; height: 128px; background: var(--soft); border-bottom: 5px solid var(--c); overflow: hidden; } .bin i::before { content: ""; position: absolute; inset: auto 0 0; height: var(--p); background: var(--c); opacity: 0.35; transition: height 0.25s; } .bin.best i::before { opacity: 1; }
 .bin b { position: relative; display: block; padding: 6px 8px; font-variant-numeric: tabular-nums; } .bin.full b { color: #fff; }
-.words { margin-top: 12px; line-height: 1.85; } .words span { padding: 2px 3px; border-radius: 3px; background: color-mix(in srgb, var(--yellow) var(--a), transparent); } .sorter .muted { font-size: 0.95rem; margin-top: 6px; }
+.words { min-height: 3.7em; margin-top: 12px; line-height: 1.85; } .words span { padding: 2px 3px; border-radius: 3px; background: color-mix(in srgb, var(--yellow) var(--a), transparent); } .sorter .muted { font-size: 0.95rem; margin-top: 6px; }
 
 section + section { padding-top: 58px !important; } .lead { max-width: 66ch; margin: 8px 0 20px; }
 .exam { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 44px; align-items: start; }

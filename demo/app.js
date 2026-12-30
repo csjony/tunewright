@@ -115,9 +115,9 @@ async function update() {
   answer(byLabel(quick.probs));
   const r = await classify(subject, body, true);
   if (turn !== pending) return;
-  const top = Math.max(0.02, ...r.weight);
-  $("words").innerHTML = r.tokens.map((w, i) => `<span style="--a:${Math.round((100 * Math.max(0, r.weight[i])) / top)}%">${esc(w)}</span>`).join(" ");
-  $("note").textContent = "The yellow words decided it. The model runs in your browser, so nothing you type leaves this page.";
+  const top = Math.max(...r.weight), clear = top >= 0.02;
+  $("words").innerHTML = r.tokens.map((w, i) => `<span style="--a:${clear ? Math.round((100 * Math.max(0, r.weight[i])) / top) : 0}%">${esc(w)}</span>`).join(" ");
+  $("note").textContent = (clear ? "The yellow words mattered most." : "No single word decided it: leave any one out and the answer stays the same.") + " The model runs in your browser, so nothing you type leaves this page.";
 }
 
 // ---- The test tickets ----

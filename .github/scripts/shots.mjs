@@ -28,6 +28,9 @@ for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["pho
   if (goes !== "Billing") errors.push(`${name}: a refund ticket went to ${goes}`);
   if (name === "desktop") {
     await page.screenshot({ path: `${out}/typed.png` });
+    await page.getByRole("button", { name: "Hello" }).click();
+    await page.waitForTimeout(1200);
+    await page.screenshot({ path: `${out}/unsure.png` });
     await page.locator("#new-h").evaluate((e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 40));
     await page.waitForTimeout(200);
     await page.screenshot({ path: `${out}/exam.png` });
