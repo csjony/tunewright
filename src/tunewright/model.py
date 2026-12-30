@@ -27,7 +27,7 @@ SPECIAL_TOKENS = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]"]
 
 # Attention projections to adapt, and the task head to train in full, per family.
 LORA_TARGETS: dict[str, tuple[list[str], list[str]]] = {
-    "bert": (["query", "value"], ["classifier"]),
+    "bert": (["query", "value"], ["pooler", "classifier"]),
     "roberta": (["query", "value"], ["classifier"]),
     "distilbert": (["q_lin", "v_lin"], ["pre_classifier", "classifier"]),
     "deberta-v2": (["query_proj", "value_proj"], ["classifier", "pooler"]),

@@ -1,7 +1,7 @@
 /* A sorting office: white paper, black type, one post-office yellow and a colour for each team. */
 @font-face { font-family: "Work Sans"; src: url(fonts/work-sans-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
 :root { --ink: #17171a; --muted: #5d5d66; --line: #deded8; --soft: #f5f5f0; --yellow: #ffd43b; --bad: #d5382b;
-  --billing: #1f7a4d; --account_access: #2f5bd8; --bug_report: #c8422f; --feature_request: #a8468f; --shipping: #b06500; }
+  --billing: #1f7a4d; --account_access: #2f5bd8; --bug_report: #b93a28; --feature_request: #a8468f; --shipping: #9a5800; }
 * { box-sizing: border-box; }
 body { margin: 0; background: #fff; color: var(--ink); font: 17px/1.5 "Work Sans", system-ui, sans-serif; }
 .wrap { max-width: 1180px; margin: 0 auto; padding: 0 28px; }

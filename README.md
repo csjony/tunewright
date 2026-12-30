@@ -23,7 +23,7 @@
 
 ![Tunewright walkthrough: classify a ticket in the browser, pick the review threshold, the pipeline and model quality](docs/walkthrough.gif)
 
-It routes each ticket to billing, account access, bug report, feature request or shipping, and flags the ones it is unsure about for a person to read. The whole path runs on a laptop CPU in about a minute, and CI runs it on every push.
+It routes each ticket to billing, account access, bug report, feature request or shipping, and flags the ones it is unsure about for a person to read. The whole path runs on a laptop CPU in a few minutes, and CI runs it on every push.
 
 ## For reviewers
 
@@ -77,13 +77,13 @@ Send up to 32 tickets at once as `{"tickets": [{"subject": "...", "body": "..."}
 
 **pandas data checks** (`tunewright profile`). Class counts per split, text lengths, the imbalance ratio, texts that appear in more than one split, personal data left after cleaning, duplicates, and any class missing from a split. Training refuses to start while a check fails.
 
-**LoRA fine-tuning** (`tunewright train`). Uses [PEFT](https://github.com/huggingface/peft) to train low-rank adapters on the attention projections plus the classification head, with class-weighted loss, gradient clipping, a one-cycle learning rate and early stopping on validation macro-F1. Runs are reproducible: seeds are fixed and deterministic algorithms are on. Output:
+**LoRA fine-tuning** (`tunewright train`). Uses [PEFT](https://github.com/huggingface/peft) to train low-rank adapters on the attention projections, and the pooling layer and classification head in full, with class-weighted loss, gradient clipping, a one-cycle learning rate and early stopping on validation macro-F1. Runs are reproducible: seeds are fixed and deterministic algorithms are on. Output:
 
-- `artifacts/adapter/` the adapter alone (a few MB for DistilBERT, against about 250 MB for the full model), to version and ship on top of a shared base;
+- `artifacts/adapter/` the adapter alone (a few MB), to version and ship on top of a shared base;
 - `artifacts/model/` the adapter merged into the base, plus the tokenizer, which is what serving loads, so inference needs no PEFT;
 - `artifacts/train_metrics.json` per-epoch loss and validation scores, trainable vs total parameters.
 
-The default base is [paraphrase-MiniLM-L3-v2](https://huggingface.co/sentence-transformers/paraphrase-MiniLM-L3-v2), small enough to train on a laptop CPU. Any Hugging Face model id works; target modules are known for BERT, RoBERTa, DistilBERT and DeBERTa-v2. `--base tiny` builds a small untrained model and a word-level tokenizer from the training texts, fully offline, which is what the tests use:
+The default base is [snowflake-arctic-embed-xs](https://huggingface.co/Snowflake/snowflake-arctic-embed-xs), 23 million parameters and small enough to train on a laptop CPU. It was trained to put the meaning of a text in its first token, which is the token the classifier reads. Any Hugging Face model id works; target modules are known for BERT, RoBERTa, DistilBERT and DeBERTa-v2. `--base tiny` builds a small untrained model and a word-level tokenizer from the training texts, fully offline, which is what the tests use:
 
 ```bash
 tunewright train --base distilbert-base-uncased --learning-rate 2e-4 --epochs 4 --max-length 128
@@ -99,7 +99,7 @@ tunewright train --base distilbert-base-uncased --learning-rate 2e-4 --epochs 4 
 
 `data/raw/tickets.jsonl` holds 5,330 made-up tickets from [scripts/make_sample_data.py](scripts/make_sample_data.py). It is built to have the problems a real export has: HTML, e-mail addresses and phone numbers in the text, upper-case shouting, typos, subjects that say nothing, tickets about two things at once, empty tickets, unknown and inconsistently written labels, and tickets sent twice.
 
-The export's test split comes from the same templates as its training split, so a high score there says little. [data/unseen/tickets.jsonl](data/unseen/tickets.jsonl) is the harder test: 90 made-up tickets an AI assistant wrote separately, in other words than the templates. `tunewright score` reports on them, and the demo page shows every one, mistakes included. Neither set is real customer data; expect other numbers on yours.
+The export's test split comes from the same templates as its training split, so a high score there says little. [data/unseen/tickets.jsonl](data/unseen/tickets.jsonl) is the harder test: 90 made-up tickets an AI assistant wrote separately, in other words than the templates. `tunewright score` reports on them, and the demo page shows every one, mistakes included. Five training setups with four small base models were compared on these 90, so take the score as slightly generous. Neither set is real customer data; expect other numbers on yours.
 
 ## Docker
 

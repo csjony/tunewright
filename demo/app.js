@@ -143,8 +143,8 @@ function made() {
   $("steps").innerHTML = [
     [`${e.input_rows.toLocaleString()} raw tickets`, "A messy made-up export, with HTML, typos, repeats and labels spelled five ways."],
     [`${e.output_rows.toLocaleString()} after cleaning`, "Spark drops repeats and empty tickets, fixes the labels and hides emails and phone numbers."],
-    [`${pct(t.trainable_share)} of the model trained`, `LoRA teaches a small language model these five teams in ${t.seconds > 90 ? `${Math.round(t.seconds / 60)} minutes` : `${Math.round(t.seconds)} seconds`}, with no graphics card.`],
-    [`${pct(data.eval.macro_f1, 1)} on held-back tickets`, `Same kind of tickets as in training, so an easy test (macro-F1). Under ${pct(data.eval.min_macro_f1)}, the build stops.`],
+    [`${pct(t.trainable_share, t.trainable_share < 0.1 ? 1 : 0)} of the model trained`, `LoRA teaches a small language model these five teams in ${t.seconds > 90 ? `${Math.round(t.seconds / 60)} minutes` : `${Math.round(t.seconds)} seconds`}, with no graphics card.`],
+    [`${pct(data.eval.macro_f1, data.eval.macro_f1 === 1 ? 0 : 1)} on held-back tickets`, `Same kind of tickets as in training, so an easy test (macro-F1). Under ${pct(data.eval.min_macro_f1)}, the build stops.`],
     [`${mb} MB to ship`, "The same model answers over HTTP in a container, and here in your browser."],
   ].map(([b, s]) => `<li><b>${b}</b>${s}</li>`).join("");
   const h = t.history, W = 620, H = 210, x = (i) => 44 + (i / Math.max(1, h.length - 1)) * 556, y = (v) => 12 + (1 - v) * 160;

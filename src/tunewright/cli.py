@@ -10,8 +10,9 @@ from pathlib import Path
 
 DEFAULTS = {
     "raw": "data/raw/tickets.jsonl",
-    # Three layers and 17M parameters: small enough to train on a laptop CPU.
-    "base": "sentence-transformers/paraphrase-MiniLM-L3-v2",
+    # Six layers and 23M parameters: small enough to train on a laptop CPU. It was taught to put a
+    # sentence's meaning in the first token, which is the one the classifier reads.
+    "base": "Snowflake/snowflake-arctic-embed-xs",
     "unseen": "data/unseen/tickets.jsonl",
     "processed": "data/processed",
     "artifacts": "artifacts",
@@ -120,9 +121,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--processed", default=DEFAULTS["processed"])
     p.add_argument("--artifacts", default=DEFAULTS["artifacts"])
     p.add_argument("--base", default=DEFAULTS["base"], help="a Hugging Face model id, or 'tiny' (offline)")
-    p.add_argument("--epochs", type=int, default=6)
+    p.add_argument("--epochs", type=int, default=3)
     p.add_argument("--batch-size", type=int, default=32)
-    p.add_argument("--learning-rate", type=float, default=1e-3)
+    p.add_argument("--learning-rate", type=float, default=3e-4)
     p.add_argument("--lora-r", type=int, default=16)
     p.add_argument("--max-length", type=int, default=96)
     p.add_argument("--skip-checks", action="store_true")

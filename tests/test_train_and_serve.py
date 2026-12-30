@@ -5,10 +5,12 @@ from typing import Any
 
 import pandas as pd
 import pytest
+import torch
 
 from tunewright.evaluate import run as run_eval
 from tunewright.predict import Classifier
 from tunewright.serve import create_app
+from tunewright.train import trim
 
 pytestmark = pytest.mark.slow
 
@@ -125,3 +127,11 @@ def test_onnx_export_answers_like_pytorch(
     assert vocab[meta["special"]["cls"]] == "[CLS]"
     assert vocab[meta["special"]["unk"]] == "[UNK]"
     assert (tmp_path / "model.onnx").stat().st_size == meta["bytes"]
+
+
+def test_trim_cuts_padding_but_no_words() -> None:
+    ids = torch.tensor([[5, 6, 7, 0, 0], [5, 0, 0, 0, 0]])
+    mask = (ids > 0).long()
+    short, short_mask = trim(ids, mask)
+    assert short.tolist() == [[5, 6, 7], [5, 0, 0]]
+    assert short_mask.sum() == mask.sum()

@@ -31,7 +31,7 @@ jobs:
         run: |
           tunewright etl
           tunewright profile
-          # MiniLM (17M parameters) knows English already; LoRA teaches it these five categories.
+          # The base model (23M parameters) knows English already; LoRA teaches it these five categories.
           tunewright train
           tunewright evaluate --min-macro-f1 0.9
           tunewright score

@@ -70,11 +70,18 @@ def class_weights(labels: list[int], n_classes: int) -> torch.Tensor:
     return torch.tensor(weights, dtype=torch.float32)
 
 
+def trim(input_ids: torch.Tensor, mask: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Cuts a batch to its longest text: most tickets are short, and padding costs as much as words."""
+    longest = max(int(mask.sum(dim=1).max()), 1)
+    return input_ids[:, :longest], mask[:, :longest]
+
+
 @torch.no_grad()
 def predict_ids(model: nn.Module, loader: DataLoader[Any], device: torch.device) -> list[int]:
     model.eval()
     out: list[int] = []
     for input_ids, mask, _ in loader:
+        input_ids, mask = trim(input_ids, mask)
         logits = model(input_ids=input_ids.to(device), attention_mask=mask.to(device)).logits
         out.extend(logits.argmax(dim=-1).tolist())
     return out
@@ -131,6 +138,7 @@ def train(frame: pd.DataFrame, cfg: TrainConfig, output_dir: str | Path) -> dict
         model.train()
         running, batches = 0.0, 0
         for input_ids, mask, y in train_loader:
+            input_ids, mask = trim(input_ids, mask)
             optimizer.zero_grad()
             logits = model(input_ids=input_ids.to(device), attention_mask=mask.to(device)).logits
             loss = loss_fn(logits, y.to(device))
