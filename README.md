@@ -21,7 +21,7 @@
 
 > Portfolio project, built with AI-assisted engineering. The sample data is made up.
 
-![Tunewright walkthrough: classify a ticket in the browser, pick the review threshold, the pipeline and model quality](docs/walkthrough.gif)
+![Tunewright walkthrough: a late parcel goes to shipping, a refund to billing, an unclear ticket to a person, then its score on 90 tickets it had never seen](docs/walkthrough.gif)
 
 It routes each ticket to billing, account access, bug report, feature request or shipping, and flags the ones it is unsure about for a person to read. The whole path runs on a laptop CPU in a few minutes, and CI runs it on every push.
 
