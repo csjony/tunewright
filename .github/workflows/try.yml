@@ -1,0 +1,38 @@
+name: Compare base models
+on: { push: { branches: [try-bases] } }
+permissions: { contents: read }
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { base: Snowflake/snowflake-arctic-embed-xs, args: "--epochs 2 --learning-rate 1e-3" }
+          - { base: Snowflake/snowflake-arctic-embed-xs, args: "--epochs 3 --learning-rate 3e-4" }
+          - { base: BAAI/bge-small-en-v1.5, args: "--epochs 2 --learning-rate 5e-4" }
+          - { base: sentence-transformers/all-MiniLM-L6-v2, args: "--epochs 2 --learning-rate 1e-3" }
+          - { base: sentence-transformers/paraphrase-MiniLM-L3-v2, args: "--epochs 2 --learning-rate 1e-3" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "21" }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[export]"
+      - run: |
+          tunewright etl >/dev/null; tunewright profile >/dev/null
+          tunewright train --base ${{ matrix.base }} ${{ matrix.args }}
+          tunewright evaluate --min-macro-f1 0.5
+          tunewright score
+          tunewright export --out onnx --int8
+          python - <<'P'
+          import json
+          T = json.load(open("reports/unseen.json"))["tickets"]
+          for c in (0.5, 0.6, 0.7, 0.8):
+              r = sum(t["confidence"] >= c and t["predicted"] == t["category"] for t in T)
+              w = sum(t["confidence"] >= c and t["predicted"] != t["category"] for t in T)
+              print(f"RESULT cut {c}: right {r} wrong {w} person {len(T) - r - w}")
+          P
