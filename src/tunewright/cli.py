@@ -8,7 +8,12 @@ import logging
 import sys
 from pathlib import Path
 
-DEFAULTS = {"raw": "data/raw/tickets.jsonl", "processed": "data/processed", "artifacts": "artifacts"}
+DEFAULTS = {
+    "raw": "data/raw/tickets.jsonl",
+    "unseen": "data/unseen/tickets.jsonl",
+    "processed": "data/processed",
+    "artifacts": "artifacts",
+}
 
 
 def _etl(args: argparse.Namespace) -> int:
@@ -58,14 +63,32 @@ def _evaluate(args: argparse.Namespace) -> int:
     return 0 if result.passed else 1
 
 
+def _score(args: argparse.Namespace) -> int:
+    from tunewright import evaluate
+
+    result = evaluate.score_file(args.file, Path(args.artifacts) / "model", args.reports)
+    for t in result["tickets"]:
+        if t["predicted"] != t["category"]:
+            print(f"{t['category']} read as {t['predicted']} ({t['confidence']:.2f}): {t['subject']} | {t['body']}")
+    print(f"accuracy {result['accuracy']:.3f} on {len(result['tickets'])} tickets (gate {args.min_accuracy})")
+    return 0 if result["accuracy"] >= args.min_accuracy else 1
+
+
 def _export(args: argparse.Namespace) -> int:
     from tunewright import profile
     from tunewright.export import export_onnx
 
     frame = profile.load_split_frame(args.processed)
-    texts = frame[frame["split"] == "test"]["text"].head(64).tolist()
-    meta = export_onnx(Path(args.artifacts) / "model", args.out, texts, max_length=args.max_length)
-    print(json.dumps({k: meta[k] for k in ("labels", "bytes", "checked_texts", "max_logit_diff")}))
+    texts = frame[frame["split"] == "test"]["text"].head(256).tolist()
+    meta = export_onnx(Path(args.artifacts) / "model", args.out, texts, max_length=args.max_length, int8=args.int8)
+    print(
+        json.dumps(
+            {
+                k: meta[k]
+                for k in ("labels", "bytes", "checked_texts", "max_logit_diff", "agreement", "mean_confidence_gap")
+            }
+        )
+    )
     return 0
 
 
@@ -110,10 +133,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--min-macro-f1", type=float, default=0.85)
     p.set_defaults(func=_evaluate)
 
+    p = sub.add_parser("score", help="score tickets written apart from the export")
+    p.add_argument("file", nargs="?", default=DEFAULTS["unseen"])
+    p.add_argument("--artifacts", default=DEFAULTS["artifacts"])
+    p.add_argument("--reports", default="reports")
+    p.add_argument("--min-accuracy", type=float, default=0.0)
+    p.set_defaults(func=_score)
+
     p = sub.add_parser("export", help="export the model to ONNX, checked against PyTorch")
     p.add_argument("--processed", default=DEFAULTS["processed"])
     p.add_argument("--artifacts", default=DEFAULTS["artifacts"])
     p.add_argument("--out", default="artifacts/onnx")
+    p.add_argument("--int8", action="store_true", help="store 8-bit weights, a quarter of the size")
     p.add_argument("--max-length", type=int, default=96)
     p.set_defaults(func=_export)
 

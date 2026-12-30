@@ -1,47 +1,42 @@
-// Opens the built demo page, checks that the browser model loads and agrees
-// with the API container, then takes the README screenshots.
+// Opens the built demo page on a desktop and a phone, checks that the browser model loads and
+// agrees with the API container, sorts a typed ticket, runs axe, and takes the README pictures.
 // Usage: node shots.mjs <page-url> <out-dir>
+import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright";
 
 const [url, out] = process.argv.slice(2);
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, colorScheme: "dark", deviceScaleFactor: 2 });
 const errors = [];
-page.on("pageerror", (e) => errors.push(`page error: ${e.message}`));
-page.on("console", (m) => m.type() === "error" && errors.push(`console: ${m.text()}`));
+for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
+  const page = await (await browser.newContext({ viewport })).newPage();
+  page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
+  page.on("console", (m) => m.type() === "error" && errors.push(`${name}: ${m.text()}`));
+  await page.goto(url);
+  // An answer shows before the model has loaded.
+  await page.locator("#goes b").waitFor({ timeout: 5000 });
+  await page.waitForFunction(() => document.body.dataset.ready, null, { timeout: 90_000 });
+  const state = await page.evaluate(() => ({ ready: document.body.dataset.ready, parity: document.body.dataset.parity, text: document.getElementById("parity").textContent }));
+  console.log(name, state);
+  if (state.ready !== "1" || state.parity !== "ok") errors.push(`${name}: ${state.text}`);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${out}/${name}.png` });
 
-await page.goto(url, { waitUntil: "networkidle" });
-await page.waitForFunction(() => document.body.dataset.ready, null, { timeout: 90_000 });
-const state = await page.evaluate(() => ({ ready: document.body.dataset.ready, parity: document.body.dataset.parity, text: document.getElementById("parity").textContent }));
-console.log(state);
-if (state.ready !== "1") errors.push(`the model did not load: ${await page.locator("#status").textContent()}`);
-if (state.parity !== "ok") errors.push(`browser and API disagree: ${state.text}`);
-
-await page.locator(".examples button", { hasText: "Charged twice" }).click();
-await page.waitForTimeout(400);
-await page.screenshot({ path: `${out}/try.png` });
-
-// Typing a new ticket updates the answer.
-await page.fill("#subject", "Refund please");
-await page.fill("#body", "I cancelled last week but my card was charged again for the yearly plan.");
-await page.waitForTimeout(700);
-const label = await page.locator("#label").textContent();
-console.log("typed ticket ->", label);
-
-await page.evaluate(() => { document.activeElement.blur(); document.getElementById("quality").scrollIntoView({ block: "start" }); window.scrollBy(0, -20); });
-await page.waitForTimeout(300);
-await page.screenshot({ path: `${out}/quality.png` });
-
-await page.locator("#cut").fill("0.8");
-await page.locator("#threshold").scrollIntoViewIfNeeded();
-await page.evaluate(() => document.getElementById("threshold").scrollIntoView({ block: "center" }));
-await page.waitForTimeout(300);
-await page.screenshot({ path: `${out}/threshold.png` });
-
-await page.evaluate(() => { document.getElementById("pipeline").scrollIntoView({ block: "start" }); window.scrollBy(0, -20); });
-await page.waitForTimeout(300);
-await page.screenshot({ path: `${out}/pipeline.png` });
-
+  await page.fill("#subject", "Refund please");
+  await page.fill("#body", "I cancelled last week but my card was charged again for the yearly plan.");
+  await page.waitForTimeout(1500);
+  const goes = await page.locator("#goes b").innerText();
+  if (goes !== "Billing") errors.push(`${name}: a refund ticket went to ${goes}`);
+  if (name === "desktop") {
+    await page.screenshot({ path: `${out}/typed.png` });
+    await page.locator("#new-h").evaluate((e) => scrollTo(0, e.getBoundingClientRect().top + scrollY - 40));
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `${out}/exam.png` });
+  }
+  await page.locator("#cut").fill("0.8");
+  if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) errors.push(`${name}: the page scrolls sideways`);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  errors.push(...violations.map((v) => `${name}: ${v.id} on ${v.nodes[0].target}`));
+}
 await browser.close();
 if (errors.length) {
   console.error(errors.join("\n"));

@@ -31,9 +31,11 @@ jobs:
         run: |
           tunewright etl
           tunewright profile
-          tunewright train
-          tunewright evaluate --min-macro-f1 0.85
-          tunewright export --out site/model
+          # BERT-mini knows English already; LoRA teaches it these five categories.
+          tunewright train --base google/bert_uncased_L-4_H-256_A-4 --learning-rate 2e-3 --lora-r 16 --epochs 10
+          tunewright evaluate --min-macro-f1 0.9
+          tunewright score
+          tunewright export --out site/model --int8
       - name: Serve it and build the page from real answers
         run: |
           docker build -t tunewright:demo .
@@ -47,7 +49,7 @@ jobs:
           node-version: 24
       - name: Check the page in a browser and take screenshots
         run: |
-          npm i --no-save playwright@1.63.0
+          npm i --no-save playwright@1.63.0 @axe-core/playwright@4
           npx playwright install --with-deps chromium
           (cd site && python -m http.server 8080 >/dev/null 2>&1 &)
           mkdir -p site/shots

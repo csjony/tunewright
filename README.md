@@ -97,9 +97,9 @@ tunewright train --base distilbert-base-uncased --learning-rate 2e-4 --epochs 4 
 
 ## The sample data
 
-`data/raw/tickets.jsonl` holds 2,460 made-up tickets from [scripts/make_sample_data.py](scripts/make_sample_data.py). It is built to have the problems a real export has: HTML, e-mail addresses and phone numbers in the text, upper-case shouting, empty tickets, unknown and inconsistently written labels, and tickets sent twice. On it the pipeline drops 58 rows with no usable label, 48 with too little text and 131 duplicates, keeping 2,223 (1,767 train, 225 validation, 231 test).
+`data/raw/tickets.jsonl` holds 5,330 made-up tickets from [scripts/make_sample_data.py](scripts/make_sample_data.py). It is built to have the problems a real export has: HTML, e-mail addresses and phone numbers in the text, upper-case shouting, typos, subjects that say nothing, tickets about two things at once, empty tickets, unknown and inconsistently written labels, and tickets sent twice.
 
-The tickets come from templates, so the classes are easy to tell apart and the tiny model reaches a test macro-F1 near 1.0 in about 25 seconds on a CPU. Real tickets are harder; expect lower scores and use a pre-trained base. The point of the sample is to exercise every step, not to claim a score.
+The export's test split comes from the same templates as its training split, so a high score there says little. [data/unseen/tickets.jsonl](data/unseen/tickets.jsonl) is the harder test: 90 made-up tickets an AI assistant wrote separately, in other words than the templates. `tunewright score` reports on them, and the demo page shows every one, mistakes included. Neither set is real customer data; expect other numbers on yours.
 
 ## Docker
 

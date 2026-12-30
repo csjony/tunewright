@@ -16,6 +16,7 @@ import pandas as pd
 from sklearn.metrics import classification_report, f1_score
 
 from tunewright.predict import Classifier
+from tunewright.text import ticket_text
 
 
 @dataclass
@@ -59,6 +60,28 @@ def evaluate(frame: pd.DataFrame, model_dir: str | Path, min_macro_f1: float) ->
     ]
     mistakes.sort(key=lambda m: m["count"], reverse=True)
     return EvalResult(macro, report, confusion, mistakes[:10], passed=macro >= min_macro_f1)
+
+
+def score_file(path: str | Path, model_dir: str | Path, report_dir: str | Path) -> dict[str, Any]:
+    """Scores tickets from outside the data (one JSON object a line, with subject, body and
+    category), written apart from it. The sample export is made from templates, so this is the
+    better guide to how the model does on wording it hasn't seen."""
+    rows = [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+    preds = Classifier(model_dir).predict([ticket_text(r["subject"], r["body"]) for r in rows])
+    tickets = [
+        r | {"predicted": p.label, "confidence": p.confidence, "scores": p.scores}
+        for r, p in zip(rows, preds, strict=True)
+    ]
+    actual, predicted = [t["category"] for t in tickets], [t["predicted"] for t in tickets]
+    result = {
+        "accuracy": sum(a == b for a, b in zip(actual, predicted, strict=True)) / len(tickets),
+        "macro_f1": float(f1_score(actual, predicted, average="macro")),
+        "tickets": tickets,
+    }
+    out = Path(report_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "unseen.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    return result
 
 
 def run(frame: pd.DataFrame, model_dir: str | Path, report_dir: str | Path, min_macro_f1: float) -> EvalResult:

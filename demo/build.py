@@ -1,6 +1,6 @@
 """Builds the demo page from this run's model, reports and real answers from the serving API.
 
-Writes ``index.html``, ``app.js``, ``demo.css`` and ``data.json`` to the output
+Writes ``index.html``, ``app.js``, ``sort.css`` and ``data.json`` to the output
 directory; ``tunewright export`` has already put the ONNX model in ``<out>/model``.
 
 Usage: python demo/build.py <api-url> <api-key> <out-dir>
@@ -15,11 +15,7 @@ from pathlib import Path
 
 import markdown
 
-from tunewright.predict import Classifier
-from tunewright.profile import load_split_frame
-
 HERE = Path(__file__).parent
-MAX_TEST_ROWS = 800
 
 
 def classify(api: str, key: str, tickets: list[dict]) -> list[dict]:
@@ -40,18 +36,14 @@ def main() -> None:
     tickets = json.loads((HERE / "tickets.json").read_text())
     answers = classify(api, key, tickets)
 
-    frame = load_split_frame("data/processed")
-    test = frame[frame["split"] == "test"].reset_index(drop=True).head(MAX_TEST_ROWS)
-    preds = Classifier("artifacts/model").predict(test["text"].tolist())
-
     data = {
         "examples": [t | {"api": a} for t, a in zip(tickets, answers, strict=True)],
-        "test": [
-            {"text": text, "label": label, "predicted": p.label, "confidence": p.confidence}
-            for text, label, p in zip(test["text"], test["label"], preds, strict=True)
-        ],
-        "eval": json.loads(Path("reports/eval.json").read_text()),
-        "profile": json.loads(Path("reports/profile.json").read_text()),
+        "unseen": json.loads(Path("reports/unseen.json").read_text()),
+        "eval": {
+            k: v
+            for k, v in json.loads(Path("reports/eval.json").read_text()).items()
+            if k in ("macro_f1", "min_macro_f1", "passed")
+        },
         "etl": json.loads(Path("data/processed/etl_stats.json").read_text()),
         "train": {
             k: v
@@ -66,9 +58,12 @@ def main() -> None:
     )
     page = (HERE / "index.html").read_text().replace("{{REPORTS}}", reports)
     (out / "index.html").write_text(page)
-    for name in ("demo.css", "app.js"):
+    for name in ("sort.css", "app.js"):
         shutil.copy(HERE / name, out / name)
-    print(f"demo: {len(data['test'])} test predictions, {len(tickets)} API answers -> {html.escape(str(out))}")
+    shutil.copytree(HERE / "fonts", out / "fonts", dirs_exist_ok=True)
+    print(
+        f"demo: {len(data['unseen']['tickets'])} unseen tickets, {len(tickets)} API answers -> {html.escape(str(out))}"
+    )
 
 
 if __name__ == "__main__":

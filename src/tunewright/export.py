@@ -6,8 +6,10 @@ size and length), ``vocab.json`` (tokens in id order) and ``model.json``
 checked against the PyTorch model on real texts before it is written out, so
 a file that would answer differently never leaves this step.
 
-The demo page runs the exported tiny model in the browser with ONNX Runtime
-Web. The same files work with ONNX Runtime in Python, Node, C# or Java.
+With ``int8`` the weights are stored as 8-bit numbers, a quarter of the size;
+the check then asks for the same category and a close confidence, since the
+logits can't match exactly. The demo page runs that file in the browser with
+ONNX Runtime Web. The same files work with ONNX Runtime in Python, Node, C# or Java.
 """
 
 from __future__ import annotations
@@ -35,6 +37,19 @@ class _LogitsOnly(torch.nn.Module):
         return logits
 
 
+def _run(path: Path, enc: Any) -> np.ndarray[Any, Any]:
+    import onnxruntime as ort
+
+    session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    feeds = {"input_ids": enc["input_ids"].numpy(), "attention_mask": enc["attention_mask"].numpy()}
+    return np.asarray(session.run(["logits"], feeds)[0])
+
+
+def _softmax(x: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+    e = np.exp(x - x.max(axis=-1, keepdims=True))
+    return np.asarray(e / e.sum(axis=-1, keepdims=True))
+
+
 def export_onnx(
     model_dir: str | Path,
     out_dir: str | Path,
@@ -42,14 +57,15 @@ def export_onnx(
     max_length: int = 96,
     review_below: float = 0.6,
     tolerance: float = 1e-4,
+    int8: bool = False,
+    min_agreement: float = 0.98,
 ) -> dict[str, Any]:
     """Exports the model and returns the metadata written to ``model.json``.
 
     Raises ``ValueError`` when ONNX Runtime's logits differ from PyTorch's by
-    more than ``tolerance`` on any of ``check_texts``.
+    more than ``tolerance`` on any of ``check_texts``, or when the 8-bit file
+    picks another category than PyTorch on more than ``1 - min_agreement`` of them.
     """
-    import onnxruntime as ort
-
     model_dir, out = Path(model_dir), Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     tokenizer = AutoTokenizer.from_pretrained(model_dir)
@@ -78,14 +94,22 @@ def export_onnx(
     enc = tokenizer(check_texts, padding=True, truncation=True, max_length=max_length, return_tensors="pt")
     with torch.no_grad():
         expected = wrapped(enc["input_ids"], enc["attention_mask"]).numpy()
-    session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
-    got = session.run(
-        ["logits"],
-        {"input_ids": enc["input_ids"].numpy(), "attention_mask": enc["attention_mask"].numpy()},
-    )[0]
-    max_diff = float(np.max(np.abs(np.asarray(got) - expected)))
+    max_diff = float(np.max(np.abs(_run(onnx_path, enc) - expected)))
     if max_diff > tolerance:
         raise ValueError(f"ONNX logits differ from PyTorch by {max_diff:.2e} (tolerance {tolerance:.0e})")
+
+    agreement, confidence_gap = 1.0, 0.0
+    if int8:
+        from onnxruntime.quantization import QuantType, quantize_dynamic
+
+        full = onnx_path.rename(out / "model.fp32.onnx")
+        quantize_dynamic(str(full), str(onnx_path), weight_type=QuantType.QInt8, per_channel=True)
+        full.unlink()
+        small = _run(onnx_path, enc)
+        agreement = float(np.mean(small.argmax(-1) == expected.argmax(-1)))
+        confidence_gap = float(np.mean(np.abs(_softmax(small).max(-1) - _softmax(expected).max(-1))))
+        if agreement < min_agreement:
+            raise ValueError(f"the 8-bit model agrees with PyTorch on only {agreement:.1%} of the check texts")
 
     vocab = tokenizer.get_vocab()
     tokens = [""] * len(vocab)
@@ -97,6 +121,8 @@ def export_onnx(
     meta: dict[str, Any] = {
         "labels": [id2label[i] for i in range(len(id2label))],
         "max_length": max_length,
+        # "WordPiece" splits unknown words into known pieces; "WordLevel" has whole words only.
+        "tokenizer": type(tokenizer.backend_tokenizer.model).__name__,
         "review_below": review_below,
         "lowercase": True,
         "special": {
@@ -107,6 +133,9 @@ def export_onnx(
         "opset": OPSET,
         "checked_texts": len(check_texts),
         "max_logit_diff": max_diff,
+        "int8": int8,
+        "agreement": agreement,
+        "mean_confidence_gap": confidence_gap,
         "bytes": onnx_path.stat().st_size,
     }
     (out / "model.json").write_text(json.dumps(meta, indent=2) + "\n")

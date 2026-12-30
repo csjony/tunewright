@@ -1,10 +1,10 @@
-// The Tunewright demo: the model CI just trained, exported to ONNX and run in
-// the browser with ONNX Runtime Web, plus the test split's numbers.
+// The Tunewright demo: the model this build trained, stored in 8 bits and run in the browser
+// with ONNX Runtime Web, and its answers to the tickets written for the test.
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const pct = (x, d = 0) => `${(100 * x).toFixed(d)}%`;
-const nice = (label) => label.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
-const COLORS = ["#6ea8ff", "#4fd18b", "#ffc65c", "#c792ea", "#ff8a65", "#8bd5ff"];
+const TEAM = { billing: "Billing", account_access: "Account access", bug_report: "Bug reports", feature_request: "Feature requests", shipping: "Shipping" };
+const colour = (label) => `--c:var(--${label})`;
 
 // Text cleaning, exactly as tunewright/text.py does it before training and serving.
 const CLEAN_RULES = [
@@ -20,7 +20,7 @@ function ticketText(subject, body) {
   return text.trim().replace(/^[ .]+|[ .]+$/g, "");
 }
 
-// The tokenizer: BERT's normalizer and pre-tokenizer, then a word-level vocabulary.
+// The tokenizer: BERT's normalizer and pre-tokenizer, then its word pieces.
 const isPunct = (c) => /[!-\/:-@\[-`{-~]/.test(c) || /\p{P}/u.test(c);
 const isCjk = (c) => /[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF]|[\u{20000}-\u{2FA1F}]/u.test(c);
 function words(text) {
@@ -46,13 +46,24 @@ function words(text) {
   return out;
 }
 
-let session, meta, vocab, data;
+let session, meta, data;
 const index = new Map();
 
-function encode(tokens) {
-  const ids = tokens.slice(0, meta.max_length - 2).map((w) => index.get(w) ?? meta.special.unk);
-  return [meta.special.cls, ...ids, meta.special.sep];
+// WordPiece: the longest known piece first, then the rest of the word as "##" pieces.
+function pieces(word) {
+  if (meta.tokenizer === "WordLevel") return [index.get(word) ?? meta.special.unk];
+  if (word.length > 100) return [meta.special.unk];
+  const out = [];
+  for (let start = 0; start < word.length; ) {
+    let end = word.length, id;
+    for (; end > start; end--) if ((id = index.get((start ? "##" : "") + word.slice(start, end))) !== undefined) break;
+    if (id === undefined) return [meta.special.unk];
+    out.push(id);
+    start = end;
+  }
+  return out;
 }
+const wrap = (groups) => [meta.special.cls, ...groups.flat().slice(0, meta.max_length - 2), meta.special.sep];
 
 async function logits(batch) {
   const len = Math.max(...batch.map((b) => b.length));
@@ -71,222 +82,119 @@ async function logits(batch) {
 }
 const softmax = (xs) => { const m = Math.max(...xs); const e = xs.map((x) => Math.exp(x - m)); const s = e.reduce((a, b) => a + b, 0); return e.map((x) => x / s); };
 
-async function classify(subject, body) {
-  const tokens = words(ticketText(subject, body));
-  const ids = encode(tokens);
-  // Leave each word out in turn: how much does the winning category's score drop?
-  const variants = tokens.slice(0, meta.max_length - 2).map((_, i) => ids.filter((_, j) => j !== i + 1));
-  const [probs, ...without] = await logits([ids, ...variants]);
+async function classify(subject, body, explain = false) {
+  const tokens = words(ticketText(subject, body)).slice(0, meta.max_length - 2);
+  const groups = tokens.map(pieces);
+  const [probs] = await logits([wrap(groups)]);
   const best = probs.indexOf(Math.max(...probs));
-  const weight = without.map((p) => probs[best] - p[best]);
-  return { tokens, ids, probs, best, weight };
+  let weight = null;
+  if (explain) {
+    // Leave each word out in turn: how much less sure does it get?
+    const without = await logits(tokens.map((_, i) => wrap(groups.filter((_, j) => j !== i))));
+    weight = without.map((p) => probs[best] - p[best]);
+  }
+  return { tokens, probs, best, weight };
 }
 
+// ---- Sort a ticket ----
+function answer(scores) {
+  const order = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+  const [label, conf] = order[0], ask = conf < meta.review_below;
+  $("goes").innerHTML = ask ? `Not sure enough. This one goes to<b>a person</b>It looks most like ${TEAM[label].toLowerCase()}, ${pct(conf)} sure.` : `This goes to<b style="${colour(label)}">${TEAM[label]}</b>${pct(conf)} sure.`;
+  $("bins").innerHTML = meta.labels.map((l) => `<div class="bin${l === label && !ask ? " best" : ""}${scores[l] > 0.82 ? " full" : ""}" style="${colour(l)};--p:${pct(scores[l], 1)}"><i><b>${pct(scores[l])}</b></i><span>${TEAM[l]}</span></div>`).join("");
+}
+const byLabel = (probs) => Object.fromEntries(meta.labels.map((l, i) => [l, probs[i]]));
 let pending = 0;
 async function update() {
-  const ticket = ++pending;
-  const subject = $("subject").value;
-  const body = $("body").value;
-  if (!(subject + body).trim()) { $("answer").hidden = true; $("status").textContent = "Write a ticket to see where it goes."; $("status").hidden = false; return; }
-  const r = await classify(subject, body);
-  if (ticket !== pending) return;
-  $("status").hidden = true;
-  $("answer").hidden = false;
-  const conf = r.probs[r.best];
-  const review = conf < meta.review_below;
-  $("label").textContent = nice(meta.labels[r.best]);
-  $("badge").textContent = review ? `Needs a person · ${pct(conf)} sure` : `Routed · ${pct(conf)} sure`;
-  $("badge").className = `badge ${review ? "warn" : "ok"}`;
-  const order = r.probs.map((p, i) => [p, i]).sort((a, b) => b[0] - a[0]);
-  $("scores").innerHTML = order.map(([p, i]) =>
-    `<div class="score${i === r.best ? " best" : ""}"><span>${esc(nice(meta.labels[i]))}</span><div class="bar"><i style="width:${(100 * p).toFixed(1)}%;background:${COLORS[i % COLORS.length]}"></i></div><b>${pct(p, 1)}</b></div>`).join("");
-  const top = Math.max(1e-6, ...r.weight.map(Math.abs));
-  $("words").innerHTML = r.tokens.map((w, i) => {
-    const known = index.has(w);
-    const wt = r.weight[i] ?? 0;
-    const a = Math.max(0, wt) / top;
-    const title = known ? (wt >= 0 ? `+${pct(wt, 1)} for ${nice(meta.labels[r.best])}` : `${pct(wt, 1)} (points elsewhere)`) : "not in the model's vocabulary";
-    return `<span class="w${known ? "" : " unk"}" style="--a:${a.toFixed(3)}" title="${esc(title)}">${esc(w)}</span>`;
-  }).join(" ");
-  const unknown = r.tokens.filter((w) => !index.has(w)).length;
-  $("explain").textContent = `Darker words pushed it hardest toward ${nice(meta.labels[r.best])} (each word left out in turn, ${r.tokens.length + 1} model runs).` +
-    (unknown ? ` ${unknown} dotted ${unknown === 1 ? "word is" : "words are"} new to the model, which learned its words from a small sample export.` : "");
+  const turn = ++pending, subject = $("subject").value, body = $("body").value;
+  [...$("examples").children].forEach((b, i) => b.setAttribute("aria-pressed", String(data.examples[i].subject === subject && data.examples[i].body === body)));
+  if (!session) return;
+  if (!ticketText(subject, body)) { $("goes").textContent = "Write a ticket to see where it goes."; $("bins").innerHTML = $("words").innerHTML = $("note").textContent = ""; return; }
+  const quick = await classify(subject, body);
+  if (turn !== pending) return;
+  answer(byLabel(quick.probs));
+  const r = await classify(subject, body, true);
+  if (turn !== pending) return;
+  const top = Math.max(0.02, ...r.weight);
+  $("words").innerHTML = r.tokens.map((w, i) => `<span style="--a:${Math.round((100 * Math.max(0, r.weight[i])) / top)}%">${esc(w)}</span>`).join(" ");
+  $("note").textContent = "The yellow words decided it. The model runs in your browser, so nothing you type leaves this page.";
 }
 
-function examples() {
-  $("examples").innerHTML = data.examples.map((t, i) => `<button type="button" data-i="${i}">${esc(t.subject)}</button>`).join("");
-  $("examples").addEventListener("click", (e) => {
-    const b = e.target.closest("button");
-    if (!b) return;
-    const t = data.examples[Number(b.dataset.i)];
-    $("subject").value = t.subject;
-    $("body").value = t.body;
-    update();
-  });
+// ---- The test tickets ----
+let cut, chosen;
+const state = (t) => (t.confidence < cut ? "ask" : t.predicted === t.category ? "right" : "wrong");
+function exam() {
+  const T = data.unseen.tickets;
+  const n = (s) => T.filter((t) => state(t) === s).length;
+  const right = T.filter((t) => t.predicted === t.category).length;
+  $("new-h").textContent = `${right} of ${T.length} right on tickets worded unlike its training data`;
+  $("squares").innerHTML = meta.labels.map((l) => `<div class="team" style="${colour(l)}"><span>${TEAM[l]}</span><div>${T.map((t, i) => (t.category === l ? `<button type="button" class="sq ${state(t)}" data-i="${i}" aria-pressed="${i === chosen}" aria-label="${esc(t.subject || t.body)}: ${{ right: "sorted correctly", wrong: `sent to ${TEAM[t.predicted]} by mistake`, ask: "left to a person" }[state(t)]}"></button>` : "")).join("")}</div></div>`).join("");
+  $("cutv").textContent = pct(cut);
+  $("tally").innerHTML = [[n("right"), "sorted to the right team"], [n("wrong"), "sent to the wrong team"], [n("ask"), "left to a person"]].map(([b, l]) => `<div><b>${b}</b><span>${l}</span></div>`).join("");
+  const t = T[chosen], s = state(t);
+  $("card").innerHTML = `${t.subject ? `<h3>${esc(t.subject)}</h3>` : ""}<blockquote>${esc(t.body)}</blockquote>
+    <p>Belongs to <span class="c" style="${colour(t.category)}">${TEAM[t.category]}</span>.</p>
+    <p>${s === "ask" ? `The model leaned to ${TEAM[t.predicted]}, only ${pct(t.confidence)} sure, so a person reads it.` : s === "right" ? `The model agreed, ${pct(t.confidence)} sure.` : `The model said <span class="c" style="${colour(t.predicted)}">${TEAM[t.predicted]}</span>, ${pct(t.confidence)} sure. That's a mistake.`}</p>`;
 }
 
-// The browser model must answer the same as the API container did.
+// ---- How it was made ----
+function made() {
+  const e = data.etl, t = data.train, mb = (meta.bytes / 1e6).toFixed(meta.bytes > 1e6 ? 0 : 1);
+  $("steps").innerHTML = [
+    [`${e.input_rows.toLocaleString()} raw tickets`, "A messy made-up export, with HTML, typos, repeats and labels spelled five ways."],
+    [`${e.output_rows.toLocaleString()} after cleaning`, "Spark drops repeats and empty tickets, fixes the labels and hides emails and phone numbers."],
+    [`${pct(t.trainable_share)} of the model trained`, `LoRA teaches a small language model these five teams in ${t.seconds > 90 ? `${Math.round(t.seconds / 60)} minutes` : `${Math.round(t.seconds)} seconds`}, with no graphics card.`],
+    [`${pct(data.eval.macro_f1, 1)} on held-back tickets`, `Same kind of tickets as in training, so an easy test (macro-F1). Under ${pct(data.eval.min_macro_f1)}, the build stops.`],
+    [`${mb} MB to ship`, "The same model answers over HTTP in a container, and here in your browser."],
+  ].map(([b, s]) => `<li><b>${b}</b>${s}</li>`).join("");
+  const h = t.history, W = 620, H = 210, x = (i) => 44 + (i / Math.max(1, h.length - 1)) * 556, y = (v) => 12 + (1 - v) * 160;
+  $("training").innerHTML = `<p class="muted">The share it got right on tickets kept aside during training, after each pass over the data.</p><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Validation score by round: ${h.map((r) => pct(r.val_macro_f1)).join(", ")}">${[0, 0.5, 1].map((v) => `<line x1="44" x2="600" y1="${y(v)}" y2="${y(v)}" stroke="#deded8"/><text x="36" y="${y(v) + 4}" text-anchor="end">${pct(v)}</text>`).join("")}<polyline points="${h.map((r, i) => `${x(i)},${y(r.val_macro_f1)}`).join(" ")}" fill="none" stroke="#17171a" stroke-width="3"/>${h.map((r, i) => `<circle cx="${x(i)}" cy="${y(r.val_macro_f1)}" r="5" fill="#ffd43b" stroke="#17171a" stroke-width="2"/><text x="${x(i)}" y="200" text-anchor="middle">${r.epoch}</text>`).join("")}</svg>`;
+}
+
+// The 8-bit browser model against the container's answers to the example tickets.
 async function parity() {
   let same = 0, worst = 0;
   for (const t of data.examples) {
-    const r = await classify(t.subject, t.body);
-    const label = meta.labels[r.best];
-    if (label === t.api.category) same++;
-    worst = Math.max(worst, Math.abs(r.probs[r.best] - t.api.confidence));
+    const r = await classify(t.subject, t.body), i = meta.labels.indexOf(t.api.category);
+    if (r.best === i) same++;
+    worst = Math.max(worst, Math.abs(r.probs[i] - t.api.confidence));
   }
-  const ok = same === data.examples.length && worst < 0.002;
-  $("parity").innerHTML = ok
-    ? `Checked on load: the browser model gives the same answer as the API container for all ${same} example tickets (confidence within ${(worst * 100).toFixed(2)} points). Model file: ${(meta.bytes / 1024).toFixed(0)} KB, exported with ONNX opset ${meta.opset}.`
-    : `<span class="err">The browser model disagrees with the API on ${data.examples.length - same} of ${data.examples.length} example tickets.</span>`;
+  const ok = same === data.examples.length;
+  $("parity").textContent = ok
+    ? `Yes. It just picked the same team as the container for all ${same} example tickets, at most ${(worst * 100).toFixed(1)} points more or less sure. The browser's copy keeps its weights in 8 bits to stay small, so tiny differences are expected.`
+    : `Not quite: it disagrees on ${data.examples.length - same} of ${data.examples.length} example tickets.`;
   document.body.dataset.parity = ok ? "ok" : "mismatch";
 }
 
-// Quality: per-class precision, recall, F1 and the confusion matrix, from the test split.
-function quality() {
-  const labels = meta.labels;
-  const n = labels.length;
-  const m = Array.from({ length: n }, () => new Array(n).fill(0));
-  const at = Object.fromEntries(labels.map((l, i) => [l, i]));
-  for (const t of data.test) m[at[t.label]][at[t.predicted]]++;
-  const total = data.test.length;
-  const correct = labels.reduce((s, _, i) => s + m[i][i], 0);
-  const rows = labels.map((l, i) => {
-    const tp = m[i][i];
-    const support = m[i].reduce((a, b) => a + b, 0);
-    const predicted = m.reduce((s, row) => s + row[i], 0);
-    const p = predicted ? tp / predicted : 0;
-    const r = support ? tp / support : 0;
-    return { l, p, r, f: p + r ? (2 * p * r) / (p + r) : 0, support };
-  });
-  const ev = data.eval;
-  $("metrics").innerHTML = [
-    [ev.macro_f1.toFixed(3), `macro-F1 (gate ${ev.min_macro_f1})`, ev.passed ? "ok" : "bad"],
-    [pct(correct / total, 1), "accuracy"],
-    [total.toLocaleString(), "test tickets"],
-    [data.etl.input_rows.toLocaleString(), "rows in the raw export"],
-    [pct(data.train.trainable_share, 1), "of weights trained (LoRA)"],
-  ].map(([b, s, c]) => `<div class="stat ${c || ""}"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
+[data, meta] = await Promise.all(["data.json", "model/model.json"].map((u) => fetch(u).then((r) => r.json())));
+cut = meta.review_below;
+$("cut").value = cut;
+chosen = Math.max(0, data.unseen.tickets.findIndex((t) => t.predicted !== t.category && t.confidence >= cut));
+$("examples").innerHTML = data.examples.map((t, i) => `<button type="button" data-i="${i}">${esc(t.subject)}</button>`).join("");
+const put = (t) => { $("subject").value = t.subject; $("body").value = t.body; };
+// The first example's answer comes from the container, so there's something to see while the model loads.
+put(data.examples[0]);
+answer(data.examples[0].api.scores);
+$("note").textContent = "Loading the model into your browser…";
+exam(); made(); update();
+$("examples").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; const t = data.examples[b.dataset.i]; put(t); if (!session) answer(t.api.scores); update(); });
+$("ticket").addEventListener("submit", (e) => e.preventDefault());
+let timer;
+for (const id of ["subject", "body"]) $(id).addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(update, 160); });
+$("cut").addEventListener("input", () => { cut = Number($("cut").value); exam(); });
+$("squares").addEventListener("click", (e) => { const b = e.target.closest(".sq"); if (!b) return; chosen = Number(b.dataset.i); exam(); document.querySelector(`.sq[data-i="${chosen}"]`).focus({ preventScroll: true }); });
 
-  const bar = (x) => `<div class="mini"><i style="width:${(100 * x).toFixed(1)}%"></i></div><span>${x.toFixed(2)}</span>`;
-  if (ev.macro_f1 >= 0.99) {
-    $("metrics").insertAdjacentHTML("afterend", `<p class="muted small" style="margin-top:10px">The made-up sample export is built from ticket templates, so its test split is easy for the model. The example tickets at the top, written in new words, are the harder test, and the model misreads some of them.</p>`);
-  }
-  $("classes").innerHTML = `<tr><th>Category</th><th>Precision</th><th>Recall</th><th>F1</th><th>n</th></tr>` +
-    rows.map((r) => `<tr><td>${esc(nice(r.l))}</td><td>${bar(r.p)}</td><td>${bar(r.r)}</td><td>${bar(r.f)}</td><td>${r.support}</td></tr>`).join("");
-
-  const max = Math.max(...m.flat());
-  let html = `<table class="matrix"><tr><th class="corner">actual ↓ predicted →</th>${labels.map((l) => `<th>${esc(nice(l))}</th>`).join("")}</tr>`;
-  m.forEach((row, i) => {
-    html += `<tr><th>${esc(nice(labels[i]))}</th>` + row.map((v, j) => {
-      const a = v / max;
-      const cls = i === j ? "hit" : v ? "miss" : "zero";
-      return `<td class="${cls}" style="--a:${a.toFixed(3)}" data-a="${i}" data-p="${j}" tabindex="${v ? 0 : -1}" title="${v} ${nice(labels[i])} tickets predicted as ${nice(labels[j])}">${v}</td>`;
-    }).join("") + "</tr>";
-  });
-  $("confusion").innerHTML = html + "</table>";
-  const open = (td) => {
-    const a = labels[Number(td.dataset.a)], p = labels[Number(td.dataset.p)];
-    const list = data.test.filter((t) => t.label === a && t.predicted === p).sort((x, y) => y.confidence - x.confidence);
-    $("cell").hidden = false;
-    $("cell").innerHTML = `<h3>${list.length} ${esc(nice(a))} ${list.length === 1 ? "ticket" : "tickets"} predicted as ${esc(nice(p))}</h3>` +
-      (list.length ? `<ul>${list.slice(0, 8).map((t) => `<li><span class="conf">${pct(t.confidence)}</span> ${esc(t.text)}</li>`).join("")}</ul>` : "") +
-      (list.length > 8 ? `<p class="muted small">and ${list.length - 8} more</p>` : "");
-  };
-  $("confusion").addEventListener("click", (e) => { const td = e.target.closest("td[data-a]"); if (td && td.textContent !== "0") open(td); });
-  $("confusion").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("td[data-a]")) open(e.target); });
-  // Open the most common mistake to start with.
-  let worst = null;
-  m.forEach((row, i) => row.forEach((v, j) => { if (i !== j && v && (!worst || v > worst[0])) worst = [v, i, j]; }));
-  if (worst) open(document.querySelector(`#confusion td[data-a="${worst[1]}"][data-p="${worst[2]}"]`));
-}
-
-// The review threshold: coverage against accuracy on the test split.
-function threshold() {
-  const pts = [];
-  for (let c = 0.3; c <= 0.991; c += 0.01) pts.push(stat(c));
-  function stat(c) {
-    const routed = data.test.filter((t) => t.confidence >= c);
-    const right = routed.filter((t) => t.label === t.predicted).length;
-    return { c, coverage: routed.length / data.test.length, accuracy: routed.length ? right / routed.length : 1, wrong: routed.length - right, review: data.test.length - routed.length };
-  }
-  const W = 520, H = 230, L = 44, B = 32, T = 10, R = 12;
-  const x = (c) => L + ((c - 0.3) / 0.69) * (W - L - R);
-  const y = (v) => T + (1 - v) * (H - T - B);
-  const line = (k) => pts.map((p, i) => `${i ? "L" : "M"}${x(p.c).toFixed(1)},${y(p[k]).toFixed(1)}`).join("");
-  function draw() {
-    const c = Number($("cut").value);
-    const s = stat(c);
-    $("cutv").textContent = pct(c);
-    $("cutstats").innerHTML = [
-      [pct(s.coverage), "routed automatically", "ok"],
-      [pct(s.accuracy, 1), "of those routed correctly"],
-      [s.review.toLocaleString(), "flagged for a person", s.review ? "warn" : ""],
-      [s.wrong.toLocaleString(), "routed to the wrong team", s.wrong ? "bad" : "ok"],
-    ].map(([b, t, cls]) => `<div class="stat ${cls || ""}"><b>${esc(b)}</b><span>${esc(t)}</span></div>`).join("");
-    const grid = [0, 0.25, 0.5, 0.75, 1].map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${pct(v)}</text>`).join("");
-    const ticks = [0.3, 0.5, 0.7, 0.9].map((v) => `<text x="${x(v)}" y="${H - 10}" text-anchor="middle">${pct(v)}</text>`).join("");
-    $("curve").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Accuracy and coverage by threshold">${grid}${ticks}
-      <path class="acc" d="${line("accuracy")}"/><path class="cov" d="${line("coverage")}"/>
-      <line class="cut" x1="${x(c)}" x2="${x(c)}" y1="${T}" y2="${H - B}"/>
-      <circle class="acc" cx="${x(c)}" cy="${y(s.accuracy)}" r="5"/><circle class="cov" cx="${x(c)}" cy="${y(s.coverage)}" r="5"/>
-</svg>
-      <div class="legend"><span><i class="acc"></i>accuracy of routed tickets</span><span><i class="cov"></i>share routed automatically</span><span><i class="cutk"></i>the API's default is ${pct(meta.review_below)}</span></div>`;
-  }
-  $("cut").value = meta.review_below;
-  $("cut").addEventListener("input", draw);
-  draw();
-}
-
-function pipeline() {
-  const e = data.etl;
-  const prof = data.profile.summary;
-  const steps = [
-    ["Raw export", `${e.input_rows.toLocaleString()} tickets`, "JSON lines from the helpdesk"],
-    ["Spark ETL", `${e.output_rows.toLocaleString()} kept`, `${e.dropped_duplicates} duplicates, ${e.dropped_unknown_label} unknown labels and ${e.dropped_too_short} empty tickets dropped; emails, phones and links masked`],
-    ["pandas checks", data.profile.failures.length ? `${data.profile.failures.length} failed` : "all passed", `balance ${prof.train_imbalance_ratio}x, ${prof.texts_in_more_than_one_split} leaks, ${prof.texts_with_pii_left} with personal data left`],
-    ["LoRA fine-tune", `${data.train.epochs_run} epochs, ${data.train.seconds} s on CPU`, `best validation macro-F1 ${data.train.best_val_macro_f1.toFixed(3)}`],
-    ["Evaluation gate", data.eval.passed ? "passed" : "failed", `test macro-F1 ${data.eval.macro_f1.toFixed(3)}, needs ${data.eval.min_macro_f1}`],
-    ["Serve and export", "Flask API + ONNX", `POST /v1/classify in Docker; ${(meta.bytes / 1024).toFixed(0)} KB ONNX file, checked against PyTorch`],
-  ];
-  $("steps").innerHTML = steps.map(([h, b, s], i) => `<div class="step"><span class="n">${i + 1}</span><h3>${esc(h)}</h3><b>${esc(b)}</b><p>${esc(s)}</p></div>`).join("");
-
-  const hist = data.train.history;
-  const W = 520, H = 200, L = 40, B = 28, T = 10, R = 40;
-  const x = (i) => L + (hist.length > 1 ? (i / (hist.length - 1)) * (W - L - R) : 0);
-  const maxLoss = Math.max(...hist.map((h) => h.train_loss));
-  const yf = (v) => T + (1 - v) * (H - T - B);
-  const yl = (v) => T + (1 - v / maxLoss) * (H - T - B);
-  const path = (f) => hist.map((h, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${f(h).toFixed(1)}`).join("");
-  $("training").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Training curve">
-    ${[0, 0.5, 1].map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${yf(v)}" y2="${yf(v)}"/><text x="${L - 6}" y="${yf(v) + 4}" text-anchor="end">${v.toFixed(1)}</text>`).join("")}
-    ${hist.map((h, i) => `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${h.epoch}</text>`).join("")}
-    <path class="acc" d="${path((h) => yf(h.val_macro_f1))}"/><path class="loss" d="${path((h) => yl(h.train_loss))}"/>
-    ${hist.map((h, i) => `<circle class="acc" cx="${x(i)}" cy="${yf(h.val_macro_f1)}" r="3.5"><title>epoch ${h.epoch}: validation macro-F1 ${h.val_macro_f1.toFixed(3)}, loss ${h.train_loss.toFixed(3)}</title></circle>`).join("")}
-    </svg><div class="legend"><span><i class="acc"></i>validation macro-F1</span><span><i class="loss"></i>training loss (scaled)</span></div>`;
-
-  $("api").innerHTML = `<tr><th>Ticket</th><th>Category</th><th></th></tr>` + data.examples.map((t) =>
-    `<tr><td><b>${esc(t.subject)}</b><br><span class="muted small">${esc(t.body)}</span></td><td>${esc(nice(t.api.category))}<br><span class="muted small">${pct(t.api.confidence)} sure</span></td><td>${t.api.needs_review ? '<span class="badge warn">Needs a person</span>' : '<span class="badge ok">Routed</span>'}</td></tr>`).join("");
-}
-
-async function main() {
-  [data, meta, vocab] = await Promise.all(["data.json", "model/model.json", "model/vocab.json"].map((u) => fetch(u).then((r) => r.json())));
+try {
+  const vocab = await fetch("model/vocab.json").then((r) => r.json());
   vocab.forEach((w, i) => index.set(w, i));
-  examples();
-  quality();
-  threshold();
-  pipeline();
   ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
   ort.env.wasm.numThreads = 1;
   session = await ort.InferenceSession.create("model/model.onnx", { executionProviders: ["wasm"] });
-  let timer;
-  for (const id of ["subject", "body"]) $(id).addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(update, 150); });
   await update();
   await parity();
   document.body.dataset.ready = "1";
-}
-
-main().catch((e) => {
-  $("status").innerHTML = `<span class="err">The model could not load: ${esc(e.message || e)}</span>`;
+} catch (e) {
+  $("note").textContent = "The model couldn't load in this browser. The example tickets still show the server's answers.";
   document.body.dataset.ready = "error";
   console.error(e);
-});
+}
