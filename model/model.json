@@ -1,0 +1,26 @@
+{
+  "labels": [
+    "account_access",
+    "billing",
+    "bug_report",
+    "feature_request",
+    "shipping"
+  ],
+  "max_length": 96,
+  "tokenizer": "WordPiece",
+  "review_below": 0.6,
+  "lowercase": true,
+  "special": {
+    "cls": 101,
+    "sep": 102,
+    "pad": 0,
+    "unk": 100
+  },
+  "opset": 17,
+  "checked_texts": 256,
+  "max_logit_diff": 4.76837158203125e-06,
+  "int8": true,
+  "agreement": 1.0,
+  "mean_confidence_gap": 0.0007587680593132973,
+  "bytes": 23136491
+}

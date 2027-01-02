@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tunewright: support tickets sorted to the right team</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d1d1b'/%3E%3Cpath d='M6 10h20v13H6z' fill='%23ffd23f'/%3E%3Cpath d='m6 10 10 8 10-8' fill='none' stroke='%231d1d1b' stroke-width='2.5'/%3E%3C/svg%3E">
+<meta name="description" content="Type a support ticket and a small language model, trained on the build and running in your browser, sends it to the right team, or to a person when it isn't sure.">
+<link rel="preload" href="fonts/work-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="sort.css">
+</head>
+<body>
+<header class="wrap"><span class="brand">Tunewright</span><a href="https://github.com/csjony/tunewright">Source on GitHub</a></header>
+<main>
+  <div class="wrap"><h1>Type a support ticket. See which team gets it.</h1></div>
+  <section class="wrap sorter" aria-label="Sort a ticket">
+    <form class="ticket" id="ticket" autocomplete="off">
+      <label for="subject">Subject</label><input id="subject">
+      <label for="body">Message</label><textarea id="body" rows="4"></textarea>
+      <div class="examples" id="examples" role="group" aria-label="Example tickets"></div>
+    </form>
+    <div class="out" aria-live="polite">
+      <p class="goes" id="goes"></p>
+      <div class="bins" id="bins"></div>
+      <p class="words" id="words"></p>
+      <p class="muted" id="note"></p>
+    </div>
+  </section>
+
+  <section class="wrap" aria-labelledby="new-h">
+    <h2 id="new-h"></h2>
+    <p class="muted lead">These test tickets are made up too. An AI assistant wrote them separately from the training tickets, in different words. Each square is one ticket; pick one to read it.</p>
+    <div class="exam">
+      <div>
+        <div class="squares" id="squares"></div>
+        <label class="cut" for="cut">Ask a person when it's less than <b id="cutv"></b> sure</label>
+        <input id="cut" type="range" min="0.3" max="0.98" step="0.01">
+        <div class="tally" id="tally"></div>
+      </div>
+      <article class="card" id="card" aria-live="polite"></article>
+    </div>
+  </section>
+
+  <section class="wrap" aria-labelledby="made-h">
+    <h2 id="made-h">How the model was made on this build</h2>
+    <ol class="steps" id="steps"></ol>
+    <details><summary>How it learned, round by round</summary><div id="training"></div></details>
+    <details><summary>Does the browser model answer like the server?</summary><p class="muted" id="parity">Checking…</p></details>
+    <details class="md"><summary>The full test and data reports</summary><div class="scroll" tabindex="0" role="region" aria-label="Reports"><h1>Test-set evaluation</h1>
+<p>Macro-F1: 1.000 (gate 0.90, passed)</p>
+<h2>Confusion matrix</h2>
+<table>
+<thead>
+<tr>
+<th>actual \ predicted</th>
+<th>account_access</th>
+<th>billing</th>
+<th>bug_report</th>
+<th>feature_request</th>
+<th>shipping</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>account_access</td>
+<td>110</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>billing</td>
+<td>0</td>
+<td>122</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>bug_report</td>
+<td>0</td>
+<td>0</td>
+<td>104</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>feature_request</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>73</td>
+<td>0</td>
+</tr>
+<tr>
+<td>shipping</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>72</td>
+</tr>
+</tbody>
+</table>
+<h2>Most common mistakes</h2>
+<ul>
+<li>None</li>
+</ul><h1>Data profile</h1>
+<p>Rows: 4956</p>
+<table>
+<thead>
+<tr>
+<th>split</th>
+<th>account_access</th>
+<th>billing</th>
+<th>bug_report</th>
+<th>feature_request</th>
+<th>shipping</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>test</td>
+<td>110</td>
+<td>122</td>
+<td>104</td>
+<td>73</td>
+<td>72</td>
+</tr>
+<tr>
+<td>train</td>
+<td>879</td>
+<td>991</td>
+<td>966</td>
+<td>515</td>
+<td>595</td>
+</tr>
+<tr>
+<td>validation</td>
+<td>127</td>
+<td>122</td>
+<td>131</td>
+<td>70</td>
+<td>79</td>
+</tr>
+</tbody>
+</table>
+<p>Train imbalance (largest / smallest class): 1.92x
+Text length in characters: median 134, p95 199</p>
+<h2>Checks</h2>
+<ul>
+<li>All checks passed</li>
+</ul></div></details>
+  </section>
+</main>
+<footer class="wrap">The tickets are made up. A portfolio project by Md. Jamshedul Hoque, built with AI-assisted engineering.</footer>
+<script src="ort/ort.wasm.min.js" defer></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
