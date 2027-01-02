@@ -13,7 +13,8 @@ DEFAULTS = {
     # Six layers and 23M parameters: small enough to train on a laptop CPU. It was taught to put a
     # sentence's meaning in the first token, which is the one the classifier reads.
     "base": "Snowflake/snowflake-arctic-embed-xs",
-    "revision": None,
+    # The commit the published model was trained from; a later push to the base model can't change a run.
+    "revision": "d8c86521100d3556476a063fc2342036d45c106f",
     "unseen": "data/unseen/tickets.jsonl",
     "processed": "data/processed",
     "artifacts": "artifacts",

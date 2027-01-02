@@ -112,12 +112,17 @@ def create_app(
     return app
 
 
+# gunicorn stops for good when a worker exits with this code; with any other it starts a new worker, again and again.
+GUNICORN_BOOT_ERROR = 3
+
+
 def app_from_env() -> Flask:
     """Entry point for gunicorn: ``gunicorn 'tunewright.serve:app_from_env()'``."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     api_key = os.environ.get("TUNEWRIGHT_API_KEY") or None
     if api_key is None and os.environ.get("TUNEWRIGHT_OPEN") != "1":
-        raise SystemExit("set TUNEWRIGHT_API_KEY, or TUNEWRIGHT_OPEN=1 to answer anyone who can reach this port")
+        logging.error("set TUNEWRIGHT_API_KEY, or TUNEWRIGHT_OPEN=1 to answer anyone who can reach this port")
+        raise SystemExit(GUNICORN_BOOT_ERROR)
     # Each worker would otherwise use every core, and together they'd be slower than one.
     workers = int(os.environ.get("WEB_CONCURRENCY", "1"))
     torch.set_num_threads(max(1, (os.cpu_count() or 1) // workers))

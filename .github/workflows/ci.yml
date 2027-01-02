@@ -81,7 +81,9 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/v1/classify -d '{}')" = 401
       - name: No key, no service
         run: |
-          ! docker run --rm tunewright:ci > open.log 2>&1
+          code=0; timeout 60 docker run --rm --name nokey tunewright:ci > open.log 2>&1 || code=$?
+          cat open.log
+          test "$code" -ne 0 && test "$code" -ne 124  # it stops by itself, rather than starting workers for ever
           grep -q 'set TUNEWRIGHT_API_KEY' open.log
       - name: Container logs
         if: failure()

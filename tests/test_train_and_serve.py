@@ -126,12 +126,16 @@ def test_every_refusal_is_json(client: Any) -> None:
         assert res.get_json()["error"]
 
 
-def test_will_not_start_open_by_accident(trained: tuple[Path, dict[str, Any]], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_will_not_start_open_by_accident(
+    trained: tuple[Path, dict[str, Any]], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     monkeypatch.setenv("TUNEWRIGHT_MODEL_DIR", str(trained[0] / "model"))
     monkeypatch.delenv("TUNEWRIGHT_API_KEY", raising=False)
     monkeypatch.delenv("TUNEWRIGHT_OPEN", raising=False)
-    with pytest.raises(SystemExit, match="TUNEWRIGHT_API_KEY"):
+    with pytest.raises(SystemExit) as stopped:
         app_from_env()
+    assert stopped.value.code == 3  # gunicorn's "don't start another worker"
+    assert "set TUNEWRIGHT_API_KEY" in caplog.text
     monkeypatch.setenv("TUNEWRIGHT_OPEN", "1")
     assert app_from_env().test_client().post("/v1/classify", json={"body": "where is my parcel"}).status_code == 200
 
