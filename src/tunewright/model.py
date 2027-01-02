@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Sequence
+from pathlib import Path
 
+from huggingface_hub import try_to_load_from_cache
 from peft import LoraConfig, PeftModel, TaskType, get_peft_model
 from tokenizers import Tokenizer, models, normalizers, pre_tokenizers, processors
 from transformers import (
@@ -34,6 +36,14 @@ LORA_TARGETS: dict[str, tuple[list[str], list[str]]] = {
 }
 # A randomly initialised base has no knowledge to keep, so the tiny model adapts more layers.
 TINY_TARGETS = (["query", "key", "value", "dense"], ["classifier"])
+
+
+def base_commit(base: str, revision: str | None) -> str | None:
+    """The commit of the downloaded base model: the cache keeps each one in a folder named after it."""
+    if base == "tiny" or Path(base).exists():
+        return None
+    path = try_to_load_from_cache(base, "config.json", revision=revision)
+    return Path(path).parent.name if isinstance(path, str) else None
 
 
 def build_tiny_tokenizer(texts: Iterable[str], vocab_size: int = 4000, min_count: int = 2) -> PreTrainedTokenizerFast:

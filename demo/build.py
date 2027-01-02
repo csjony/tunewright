@@ -36,6 +36,15 @@ def main() -> None:
     tickets = json.loads((HERE / "tickets.json").read_text())
     answers = classify(api, key, tickets)
 
+    train_keys = {
+        "history",
+        "best_val_macro_f1",
+        "epochs_run",
+        "trainable_share",
+        "seconds",
+        "labels",
+        "base_revision",
+    }
     data = {
         "examples": [t | {"api": a} for t, a in zip(tickets, answers, strict=True)],
         "unseen": json.loads(Path("reports/unseen.json").read_text()),
@@ -46,9 +55,7 @@ def main() -> None:
         },
         "etl": json.loads(Path("data/processed/etl_stats.json").read_text()),
         "train": {
-            k: v
-            for k, v in json.loads(Path("artifacts/train_metrics.json").read_text()).items()
-            if k in ("history", "best_val_macro_f1", "epochs_run", "trainable_share", "seconds", "labels", "base_revision")
+            k: v for k, v in json.loads(Path("artifacts/train_metrics.json").read_text()).items() if k in train_keys
         },
     }
     (out / "data.json").write_text(json.dumps(data))

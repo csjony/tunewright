@@ -26,7 +26,7 @@ from sklearn.metrics import f1_score
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from tunewright.model import load_base, lora_targets, trainable_share, with_lora
+from tunewright.model import base_commit, load_base, lora_targets, trainable_share, with_lora
 
 
 @dataclass
@@ -175,7 +175,7 @@ def train(frame: pd.DataFrame, cfg: TrainConfig, output_dir: str | Path) -> dict
     metrics: dict[str, Any] = {
         "config": asdict(cfg),
         "labels": labels,
-        "base_revision": getattr(base_model.config, "_commit_hash", None),
+        "base_revision": base_commit(cfg.base, cfg.revision),
         "best_val_macro_f1": best_f1,
         "epochs_run": len(history),
         "history": history,
