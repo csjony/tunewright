@@ -21,11 +21,13 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e ".[dev,export]"
+      - run: pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install --require-hashes --no-deps -r requirements-dev.lock && pip install --no-deps -e .
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy
+      - name: No known security holes in the serving image's packages
+        run: pip-audit --require-hashes --disable-pip -r requirements.lock
 
   test:
     runs-on: ubuntu-latest
@@ -39,8 +41,8 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e ".[dev,export]"
+      - run: pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install --require-hashes --no-deps -r requirements-dev.lock && pip install --no-deps -e .
       - run: pytest -q
 
   pipeline:
@@ -58,12 +60,14 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e .
+      - run: pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install --require-hashes --no-deps -r requirements-dev.lock && pip install --no-deps -e .
       - run: tunewright etl
       - run: tunewright profile
       - run: tunewright train
       - run: tunewright evaluate --min-macro-f1 0.85
+      - name: Tickets worded unlike the training data
+        run: tunewright score --min-accuracy 0.8
       - name: Reports
         run: cat reports/profile.md reports/eval.md >> "$GITHUB_STEP_SUMMARY"
       - run: docker build -t tunewright:ci .
@@ -75,6 +79,10 @@ jobs:
             -d '{"subject":"Where is my order","body":"Order #12345 has not arrived yet"}' | tee /tmp/out.json
           python -c "import json; r=json.load(open('/tmp/out.json'))['results'][0]; assert r['category'] in r['scores']"
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/v1/classify -d '{}')" = 401
+      - name: No key, no service
+        run: |
+          ! docker run --rm tunewright:ci > open.log 2>&1
+          grep -q 'set TUNEWRIGHT_API_KEY' open.log
       - name: Container logs
         if: failure()
         run: docker logs api 2>&1 | tail -60

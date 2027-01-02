@@ -15,7 +15,9 @@ import time
 from pathlib import Path
 from typing import Any
 
+import torch
 from flask import Flask, Response, g, jsonify, request
+from werkzeug.exceptions import HTTPException
 
 from tunewright.predict import Classifier
 from tunewright.text import ticket_text
@@ -62,7 +64,8 @@ def create_app(
 ) -> Flask:
     app = Flask(__name__)
     classifier = Classifier(model_dir)
-    app.config["MAX_CONTENT_LENGTH"] = max_batch * max_chars * 2
+    # JSON may write a character as \uXXXX, six bytes.
+    app.config["MAX_CONTENT_LENGTH"] = max_batch * (max_chars * 6 + 100)
 
     @app.before_request
     def _auth() -> Response | tuple[Response, int] | None:
@@ -83,6 +86,10 @@ def create_app(
     def _bad(err: BadRequest) -> tuple[Response, int]:
         return jsonify(error=str(err)), 400
 
+    @app.errorhandler(HTTPException)
+    def _http(err: HTTPException) -> tuple[Response, int]:
+        return jsonify(error=err.name.lower()), err.code or 500
+
     @app.get("/healthz")
     def healthz() -> Response:
         return jsonify(status="ok", labels=classifier.labels)
@@ -95,6 +102,7 @@ def create_app(
                 "category": p.label,
                 "confidence": p.confidence,
                 "needs_review": p.confidence < review_below,
+                "truncated": p.truncated,
                 "scores": p.scores,
             }
             for p in classifier.predict(texts)
@@ -107,8 +115,14 @@ def create_app(
 def app_from_env() -> Flask:
     """Entry point for gunicorn: ``gunicorn 'tunewright.serve:app_from_env()'``."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    api_key = os.environ.get("TUNEWRIGHT_API_KEY") or None
+    if api_key is None and os.environ.get("TUNEWRIGHT_OPEN") != "1":
+        raise SystemExit("set TUNEWRIGHT_API_KEY, or TUNEWRIGHT_OPEN=1 to answer anyone who can reach this port")
+    # Each worker would otherwise use every core, and together they'd be slower than one.
+    workers = int(os.environ.get("WEB_CONCURRENCY", "1"))
+    torch.set_num_threads(max(1, (os.cpu_count() or 1) // workers))
     return create_app(
         model_dir=os.environ.get("TUNEWRIGHT_MODEL_DIR", "artifacts/model"),
-        api_key=os.environ.get("TUNEWRIGHT_API_KEY") or None,
+        api_key=api_key,
         review_below=float(os.environ.get("TUNEWRIGHT_REVIEW_BELOW", "0.6")),
     )

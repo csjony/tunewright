@@ -12,6 +12,10 @@ from tunewright.text import clean_text, normalize_label, ticket_text
         ("see https://example.com/a?b=1 please", "see <url> please"),
         ("  lots \n\t of   space ", "lots of space"),
         (None, ""),
+        ("<DIV class=x>a&nbsp;&amp;&nbsp;b</DIV>", "a & b"),
+        ("under < 5 minutes > 3", "under < 5 minutes > 3"),
+        ("ring 555.123.4567", "ring <phone>"),
+        ("order 1234567 is late", "order 1234567 is late"),
         ("order #24528 is late", "order #24528 is late"),
     ],
 )

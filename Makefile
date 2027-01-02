@@ -18,7 +18,7 @@ evaluate:
 pipeline: etl profile train evaluate  ## raw export to a gated model
 
 serve:
-	gunicorn --bind 127.0.0.1:8000 --workers 2 'tunewright.serve:app_from_env()'
+	TUNEWRIGHT_OPEN=1 WEB_CONCURRENCY=2 gunicorn --bind 127.0.0.1:8000 'tunewright.serve:app_from_env()'
 
 lint:
 	ruff check . && ruff format --check . && mypy

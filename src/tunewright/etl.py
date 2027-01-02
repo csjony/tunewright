@@ -72,7 +72,8 @@ def transform(raw: DataFrame, ratios: SplitRatios = SplitRatios()) -> tuple[Data
     df = (
         raw.withColumn("text", F.regexp_replace(clean_col(joined), r"^[ .]+|[ .]+$", ""))
         .withColumn("label", _label_map()[F.lower(F.trim(F.col("category")))])
-        .withColumn("created_at", F.to_timestamp("created_at"))
+        .withColumn("created_at", F.try_to_timestamp("created_at"))  # a bad date is no reason to stop
+        .cache()
     )
 
     no_label = df.filter(F.col("label").isNull())

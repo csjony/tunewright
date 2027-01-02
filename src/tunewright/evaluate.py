@@ -62,7 +62,20 @@ def evaluate(frame: pd.DataFrame, model_dir: str | Path, min_macro_f1: float) ->
     return EvalResult(macro, report, confusion, mistakes[:10], passed=macro >= min_macro_f1)
 
 
-def score_file(path: str | Path, model_dir: str | Path, report_dir: str | Path) -> dict[str, Any]:
+def routed_alone(right: list[bool], confidence: list[float], review_below: float) -> dict[str, float]:
+    """What the review threshold buys: the share of tickets nobody has to read, and how many of
+    those go to the right team."""
+    sure = [r for r, c in zip(right, confidence, strict=True) if c >= review_below]
+    return {
+        "review_below": review_below,
+        "share": len(sure) / len(right),
+        "accuracy": sum(sure) / len(sure) if sure else 0.0,
+    }
+
+
+def score_file(
+    path: str | Path, model_dir: str | Path, report_dir: str | Path, review_below: float = 0.6
+) -> dict[str, Any]:
     """Scores tickets from outside the data (one JSON object a line, with subject, body and
     category), written apart from it. The sample export is made from templates, so this is the
     better guide to how the model does on wording it hasn't seen."""
@@ -76,6 +89,9 @@ def score_file(path: str | Path, model_dir: str | Path, report_dir: str | Path) 
     result = {
         "accuracy": sum(a == b for a, b in zip(actual, predicted, strict=True)) / len(tickets),
         "macro_f1": float(f1_score(actual, predicted, average="macro")),
+        "auto": routed_alone(
+            [a == b for a, b in zip(actual, predicted, strict=True)], [t["confidence"] for t in tickets], review_below
+        ),
         "tickets": tickets,
     }
     out = Path(report_dir)

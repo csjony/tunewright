@@ -32,6 +32,7 @@ from tunewright.model import load_base, lora_targets, trainable_share, with_lora
 @dataclass
 class TrainConfig:
     base: str = "tiny"
+    revision: str | None = None  # the commit of the base model, so it can't change under a build
     epochs: int = 8
     batch_size: int = 32
     learning_rate: float = 3e-3
@@ -98,7 +99,9 @@ def train(frame: pd.DataFrame, cfg: TrainConfig, output_dir: str | Path) -> dict
 
     labels = sorted(frame["label"].unique())
     label_id = {label: i for i, label in enumerate(labels)}
-    base_model, tokenizer = load_base(cfg.base, labels, train_df["text"].tolist())
+    base_model, tokenizer = load_base(cfg.base, labels, train_df["text"].tolist(), cfg.revision)
+    # Saved with the tokenizer, so evaluation, serving and the export read as much of a ticket as training did.
+    tokenizer.model_max_length = cfg.max_length
     targets, to_save = lora_targets(base_model, tiny=cfg.base == "tiny")
     model = with_lora(
         base_model,
@@ -172,6 +175,7 @@ def train(frame: pd.DataFrame, cfg: TrainConfig, output_dir: str | Path) -> dict
     metrics: dict[str, Any] = {
         "config": asdict(cfg),
         "labels": labels,
+        "base_revision": getattr(base_model.config, "_commit_hash", None),
         "best_val_macro_f1": best_f1,
         "epochs_run": len(history),
         "history": history,

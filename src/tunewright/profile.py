@@ -15,7 +15,9 @@ from typing import Any
 
 import pandas as pd
 
-LEFTOVER_PII = re.compile(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|\d{7,}")
+from tunewright.text import EMAIL
+
+LEFTOVER_PII = re.compile(EMAIL + r"|\d{9,}")
 SPLITS = ("train", "validation", "test")
 
 

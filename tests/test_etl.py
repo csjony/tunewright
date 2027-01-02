@@ -17,6 +17,13 @@ TRICKY = [
     ("", "   <div>only body</div>  "),
     ("SSO", "see https://login.example.com/x?y=1 ... then fails"),
     ("Hello.", ". . trailing dots . ."),
+    # What mail programs put between words, and what only looks like markup.
+    ("Invoice\u00a07", "a\u00a0no-break\u2003space,\u200ba zero-width one\u3000and a wide one"),
+    ("Entities", "Tom &amp; Jerry&nbsp;Ltd paid &lt;5 euro &amp;amp; don&#39;t know why"),
+    ("Styled", '<style>p { color: red }</style><p style="' + "margin:0;" * 90 + '">hello there</p>'),
+    ("Slow", "under < 5 minutes and > 3 would be fine"),
+    ("Call 555.123.4567", "or write to card 4000 0000 0000 0002, id \u0663\u0664\u0665"),
+    ("\u0130stanbul \u039f\u0394\u039f\u03a3", "CAF\u00c9 \u00dcBER stra\u00dfe order"),
 ]
 
 
@@ -65,6 +72,19 @@ def test_drops_bad_rows_and_keeps_first_duplicate(spark: Any) -> None:
         "dropped_duplicates": 1,
         "output_rows": 2,
     }
+
+
+def test_an_unreadable_date_does_not_stop_the_job(spark: Any) -> None:
+    rows = [
+        _row(1, "Charged twice", "Please refund the second payment", "billing", "yesterday, I think"),
+        _row(2, "Charged twice", "Please refund the second payment", "billing", "2026-03-01T00:00:00+00:00"),
+        _row(3, "Export crashes", "the csv export crashes every time", "bug", ""),
+    ]
+    df, stats = etl.transform(_frame(spark, rows))
+    out = {r["ticket_id"]: r for r in df.collect()}
+    assert set(out) == {"T2", "T3"}  # a ticket with a date counts as the first of two
+    assert out["T3"]["created_at"] is None
+    assert stats["output_rows"] == 2
 
 
 def test_split_is_deterministic_and_by_text(spark: Any) -> None:

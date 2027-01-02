@@ -10,23 +10,19 @@ readme = "README.md"
 license = "MIT"
 authors = [{ name = "Md. Jamshedul Hoque" }]
 requires-python = ">=3.12"
-dependencies = [
-  "pyspark>=4.0,<5",
-  "pandas>=2.2",
-  "pyarrow>=17",
+dependencies = [  # what serving needs; the image installs only these
   "numpy>=2",
-  "scikit-learn>=1.5",
   "torch>=2.5",
   "transformers>=4.50",
-  "peft>=0.15",
   "tokenizers>=0.21,<1",
   "flask>=3.1",
   "gunicorn>=23",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.11", "mypy>=1.15", "pandas-stubs"]
+train = ["pyspark>=4.0,<5", "pandas>=2.2", "pyarrow>=17", "scikit-learn>=1.5", "peft>=0.15"]
 export = ["onnx>=1.17", "onnxruntime>=1.20"]
+dev = ["tunewright[train,export]", "pytest>=8", "ruff>=0.11", "mypy>=1.15", "pandas-stubs", "markdown", "pip-audit>=2.9"]
 
 [project.scripts]
 tunewright = "tunewright.cli:main"

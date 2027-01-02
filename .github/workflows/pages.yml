@@ -25,8 +25,8 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e ".[export]" markdown
+      - run: pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install --require-hashes --no-deps -r requirements-dev.lock && pip install --no-deps -e .
       - name: Train and gate the model on the sample export
         run: |
           tunewright etl
@@ -34,7 +34,7 @@ jobs:
           # The base model (23M parameters) knows English already; LoRA teaches it these five categories.
           tunewright train
           tunewright evaluate --min-macro-f1 0.9
-          tunewright score
+          tunewright score --min-accuracy 0.8
           tunewright export --out site/model --int8
       - name: Serve it and build the page from real answers
         run: |
@@ -49,7 +49,9 @@ jobs:
           node-version: 24
       - name: Check the page in a browser and take screenshots
         run: |
-          npm i --no-save playwright@1.63.0 @axe-core/playwright@4
+          npm i --no-save onnxruntime-web@1.20.1 playwright@1.63.0 @axe-core/playwright@4
+          # Served with the page, so it works without asking another host for code.
+          mkdir -p site/ort && cp node_modules/onnxruntime-web/dist/{ort.wasm.min.js,ort-wasm-simd-threaded.mjs,ort-wasm-simd-threaded.wasm} site/ort/
           npx playwright install --with-deps chromium
           (cd site && python -m http.server 8080 >/dev/null 2>&1 &)
           mkdir -p site/shots

@@ -13,6 +13,7 @@ DEFAULTS = {
     # Six layers and 23M parameters: small enough to train on a laptop CPU. It was taught to put a
     # sentence's meaning in the first token, which is the one the classifier reads.
     "base": "Snowflake/snowflake-arctic-embed-xs",
+    "revision": None,
     "unseen": "data/unseen/tickets.jsonl",
     "processed": "data/processed",
     "artifacts": "artifacts",
@@ -46,6 +47,7 @@ def _train(args: argparse.Namespace) -> int:
         return 1
     cfg = TrainConfig(
         base=args.base,
+        revision=args.revision or (DEFAULTS["revision"] if args.base == DEFAULTS["base"] else None),
         epochs=args.epochs,
         batch_size=args.batch_size,
         learning_rate=args.learning_rate,
@@ -74,6 +76,8 @@ def _score(args: argparse.Namespace) -> int:
         if t["predicted"] != t["category"]:
             print(f"{t['category']} read as {t['predicted']} ({t['confidence']:.2f}): {t['subject']} | {t['body']}")
     print(f"accuracy {result['accuracy']:.3f} on {len(result['tickets'])} tickets (gate {args.min_accuracy})")
+    auto = result["auto"]
+    print(f"{auto['share']:.0%} sure enough to route alone, {auto['accuracy']:.1%} of those right")
     return 0 if result["accuracy"] >= args.min_accuracy else 1
 
 
@@ -121,6 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--processed", default=DEFAULTS["processed"])
     p.add_argument("--artifacts", default=DEFAULTS["artifacts"])
     p.add_argument("--base", default=DEFAULTS["base"], help="a Hugging Face model id, or 'tiny' (offline)")
+    p.add_argument("--revision", help="commit of the base model on Hugging Face (the default base has one)")
     p.add_argument("--epochs", type=int, default=3)
     p.add_argument("--batch-size", type=int, default=32)
     p.add_argument("--learning-rate", type=float, default=3e-4)
@@ -148,7 +153,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--artifacts", default=DEFAULTS["artifacts"])
     p.add_argument("--out", default="artifacts/onnx")
     p.add_argument("--int8", action="store_true", help="store 8-bit weights, a quarter of the size")
-    p.add_argument("--max-length", type=int, default=96)
+    p.add_argument("--max-length", type=int, help="tokens read per ticket (default: as in training)")
     p.set_defaults(func=_export)
 
     p = sub.add_parser("serve", help="development server (use gunicorn in production)")

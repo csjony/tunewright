@@ -48,11 +48,11 @@ It routes each ticket to billing, account access, bug report, feature request or
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
-pip install torch --index-url https://download.pytorch.org/whl/cpu   # or a CUDA build
-pip install -e ".[dev]"
+pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu   # or a CUDA build
+pip install --require-hashes --no-deps -r requirements-dev.lock && pip install --no-deps -e .
 
 make pipeline        # etl, profile, train, evaluate
-tunewright export    # ONNX model, vocabulary and settings in artifacts/onnx (pip install -e ".[export]")
+tunewright export    # ONNX model, vocabulary and settings in artifacts/onnx
 make serve           # gunicorn on 127.0.0.1:8000
 ```
 
@@ -63,7 +63,7 @@ curl -s localhost:8000/v1/classify -H 'content-type: application/json' \
 
 ```jsonc
 // example response
-{"results": [{"category": "shipping", "confidence": 0.97, "needs_review": false,
+{"results": [{"category": "shipping", "confidence": 0.97, "needs_review": false, "truncated": false,
               "scores": {"account_access": 0.01, "billing": 0.01, "bug_report": 0.0, "feature_request": 0.01, "shipping": 0.97}}]}
 ```
 
@@ -71,13 +71,13 @@ Send up to 32 tickets at once as `{"tickets": [{"subject": "...", "body": "..."}
 
 ## What each step does
 
-**Spark ETL** (`tunewright etl`, [src/tunewright/etl.py](src/tunewright/etl.py)). Reads the export with an explicit schema, joins subject and body, lower-cases, strips HTML, and replaces e-mail addresses, phone numbers and links with placeholders. Messy labels (`BILLING `, `Bug`, `idea`, `delivery`) map to the five categories; rows with no usable label or too little text are dropped. When the same text was sent twice, the first ticket is kept. The split is a hash of the cleaned text, so a text can never be in both train and test, and the split does not change when rows arrive in a different order. Counts of every dropped row go to `etl_stats.json`.
+**Spark ETL** (`tunewright etl`, [src/tunewright/etl.py](src/tunewright/etl.py)). Reads the export with an explicit schema, joins subject and body, lower-cases, strips HTML, and replaces e-mail addresses, links and long numbers (phones, cards, accounts) with placeholders. Names stay: finding those takes a model of its own. Messy labels (`BILLING `, `Bug`, `idea`, `delivery`) map to the five categories; rows with no usable label or too little text are dropped. When the same text was sent twice, the first ticket is kept. The split is a hash of the cleaned text, so a text can never be in both train and test, and the split does not change when rows arrive in a different order. Counts of every dropped row go to `etl_stats.json`.
 
-**One set of cleaning rules.** The regular expressions live once in [text.py](src/tunewright/text.py). Spark applies them with `regexp_replace`, the API applies them with Python `re`, and a test feeds tricky strings through both and checks the output is identical, so the text the model sees at serving time is cleaned exactly like its training data.
+**One set of cleaning rules.** The regular expressions live once in [text.py](src/tunewright/text.py). Spark applies them with `regexp_replace`, the API applies them with Python `re`, the demo page applies them in JavaScript, and tests feed tricky strings (no-break spaces, entities, Turkish and Greek capitals) through all three and check the output is identical, so the text the model sees at serving time is cleaned exactly like its training data.
 
 **pandas data checks** (`tunewright profile`). Class counts per split, text lengths, the imbalance ratio, texts that appear in more than one split, personal data left after cleaning, duplicates, and any class missing from a split. Training refuses to start while a check fails.
 
-**LoRA fine-tuning** (`tunewright train`). Uses [PEFT](https://github.com/huggingface/peft) to train low-rank adapters on the attention projections, and the pooling layer and classification head in full, with class-weighted loss, gradient clipping, a one-cycle learning rate and early stopping on validation macro-F1. Runs are reproducible: seeds are fixed and deterministic algorithms are on. Output:
+**LoRA fine-tuning** (`tunewright train`). Uses [PEFT](https://github.com/huggingface/peft) to train low-rank adapters on the attention projections, and the pooling layer and classification head in full, with class-weighted loss, gradient clipping, a one-cycle learning rate and early stopping on validation macro-F1. Runs are reproducible: seeds are fixed, deterministic algorithms are on, and `--revision` pins the base model to a commit. The length a ticket is cut at is saved with the tokenizer, so evaluation, serving and the export read exactly as much as training did. Output:
 
 - `artifacts/adapter/` the adapter alone (a few MB), to version and ship on top of a shared base;
 - `artifacts/model/` the adapter merged into the base, plus the tokenizer, which is what serving loads, so inference needs no PEFT;
@@ -89,11 +89,11 @@ The default base is [snowflake-arctic-embed-xs](https://huggingface.co/Snowflake
 tunewright train --base distilbert-base-uncased --learning-rate 2e-4 --epochs 4 --max-length 128
 ```
 
-**Evaluation gate** (`tunewright evaluate`). Scores the held-out test split and writes `reports/eval.json` and `reports/eval.md` with macro-F1, per-class precision and recall, the confusion matrix, and the most common mistakes with an example each. It exits non-zero under `--min-macro-f1` (default 0.85), so CI blocks a model that got worse.
+**Evaluation gate** (`tunewright evaluate`). Scores the held-out test split and writes `reports/eval.json` and `reports/eval.md` with macro-F1, per-class precision and recall, the confusion matrix, and the most common mistakes with an example each. It exits non-zero under `--min-macro-f1` (default 0.85), so CI blocks a model that got worse. `tunewright score` does the same for the separately written tickets (CI asks for 80%), and says what the review threshold buys: how many tickets nobody has to read, and how many of those go to the right team.
 
-**Serving** ([serve.py](src/tunewright/serve.py)). Flask app factory behind gunicorn. Validates input (object shape, string fields, batch size, length), checks an optional `x-api-key` in constant time, logs each request with its latency, and marks predictions under `TUNEWRIGHT_REVIEW_BELOW` (default 0.6) with `needs_review: true` so they can go to a person instead of being routed automatically. `GET /healthz` lists the labels the loaded model knows.
+**Serving** ([serve.py](src/tunewright/serve.py)). Flask app factory behind gunicorn. Validates input (object shape, string fields, batch size, length), checks `x-api-key` in constant time and won't start without a key unless told to, logs each request with its latency, and marks predictions under `TUNEWRIGHT_REVIEW_BELOW` (default 0.6) with `needs_review: true` so they can go to a person instead of being routed automatically. A ticket too long to read whole comes back with `truncated: true`. `GET /healthz` lists the labels the loaded model knows.
 
-**ONNX export** (`tunewright export`, [export.py](src/tunewright/export.py)). Exports the merged model to ONNX (any batch size and length), runs ONNX Runtime and PyTorch side by side on real test texts and refuses to write the files if their logits differ by more than 1e-4, then saves the vocabulary in id order and a `model.json` with the labels, special token ids, maximum length and review threshold. That is everything a runtime without PyTorch needs: the demo page tokenizes in JavaScript and runs the model with ONNX Runtime Web, and the published page checks on load that it answers like the API container.
+**ONNX export** (`tunewright export`, [export.py](src/tunewright/export.py)). Exports the merged model to ONNX (any batch size and length), runs ONNX Runtime and PyTorch side by side on real test texts and refuses to write the files if their logits differ by more than 1e-4, then saves the vocabulary in id order and a `model.json` with the labels, special token ids, maximum length and review threshold. That is everything a runtime without PyTorch needs: the demo page tokenizes in JavaScript and runs the model with ONNX Runtime Web, served from the same site, and checks on load that it answers like the API container.
 
 ## The sample data
 
@@ -109,16 +109,16 @@ docker build -t tunewright .
 docker run -p 8000:8000 -e TUNEWRIGHT_API_KEY=change-me tunewright
 ```
 
-The image installs CPU-only PyTorch and copies only the merged model.
+The image installs CPU-only PyTorch and the serving packages, hash-checked; Spark, pandas and the training libraries stay out. It copies only the merged model and never calls Hugging Face.
 
 ## Tests and CI
 
 ```bash
 make lint   # ruff, ruff format, mypy --strict
-make test   # 32 tests: cleaning rules, Spark ETL, data checks, training, evaluation gate, API
+make test   # cleaning rules, Spark ETL, data checks, training, evaluation gate, API
 ```
 
-GitHub Actions runs lint, the tests (with Java for Spark), then the full pipeline on the sample export, builds the serving image and checks that it answers a real request and rejects one without the key. The data profile and evaluation report are posted to the run summary.
+GitHub Actions runs lint, the tests (with Java for Spark), then the full pipeline on the sample export, builds the serving image and checks that it answers a real request, rejects one without the key and refuses to start without one. Packages are locked, and the serving ones are checked for known holes. The data profile and evaluation report are posted to the run summary.
 
 ## Layout
 

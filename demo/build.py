@@ -48,7 +48,7 @@ def main() -> None:
         "train": {
             k: v
             for k, v in json.loads(Path("artifacts/train_metrics.json").read_text()).items()
-            if k in ("history", "best_val_macro_f1", "epochs_run", "trainable_share", "seconds", "labels")
+            if k in ("history", "best_val_macro_f1", "epochs_run", "trainable_share", "seconds", "labels", "base_revision")
         },
     }
     (out / "data.json").write_text(json.dumps(data))

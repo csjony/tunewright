@@ -10,13 +10,26 @@ from __future__ import annotations
 
 import re
 
-# Applied in order. Patterns use syntax that Java (Spark) and Python agree on.
+# Java's \s is ASCII only and Python's is not, so the other spaces mail programs use are spelled out.
+_SPACE = r"[\s\u00a0\u1680\u2000-\u200b\u202f\u205f\u3000\ufeff]+"
+EMAIL = r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}"
+
+# Applied in order, to lower-case text. Patterns use syntax that Java (Spark), Python and the demo
+# page's JavaScript agree on.
 CLEAN_RULES: list[tuple[str, str]] = [
-    (r"<[^>]{0,200}>", " "),  # HTML tags
+    (_SPACE, " "),
+    (r"<(style|script)\b[^>]*>[\s\S]*?</\1>", " "),
+    (r"<[a-z/!][^>]{0,2000}>", " "),  # HTML tags, but not "under < 5 minutes"
+    (r"&nbsp;|&#160;|&#xa0;", " "),
+    (r"&lt;", "<"),
+    (r"&gt;", ">"),
+    (r"&quot;|&#34;", '"'),
+    (r"&#39;|&apos;", "'"),
+    (r"&amp;", "&"),
     (r"https?://\S+", " <url> "),
-    (r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", " <email> "),
-    (r"\+?\d[\d ()-]{7,}\d", " <phone> "),
-    (r"\s+", " "),
+    (EMAIL, " <email> "),
+    (r"\+?\d[\d ().-]{7,}\d", " <phone> "),  # any long number, so card and account numbers too
+    (_SPACE, " "),
 ]
 
 LABEL_ALIASES: dict[str, str] = {
@@ -38,7 +51,7 @@ LABEL_ALIASES: dict[str, str] = {
 }
 
 MIN_TEXT_CHARS = 12
-_COMPILED = [(re.compile(p), r) for p, r in CLEAN_RULES]
+_COMPILED = [(re.compile(p, re.ASCII), r) for p, r in CLEAN_RULES]
 
 
 def clean_text(raw: str | None) -> str:

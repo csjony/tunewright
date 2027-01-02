@@ -8,11 +8,19 @@ const colour = (label) => `--c:var(--${label})`;
 
 // Text cleaning, exactly as tunewright/text.py does it before training and serving.
 const CLEAN_RULES = [
-  [/<[^>]{0,200}>/g, " "],
+  [/[\s\u200b]+/g, " "],
+  [/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/g, " "],
+  [/<[a-z\/!][^>]{0,2000}>/g, " "],
+  [/&nbsp;|&#160;|&#xa0;/g, " "],
+  [/&lt;/g, "<"],
+  [/&gt;/g, ">"],
+  [/&quot;|&#34;/g, '"'],
+  [/&#39;|&apos;/g, "'"],
+  [/&amp;/g, "&"],
   [/https?:\/\/\S+/g, " <url> "],
-  [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, " <email> "],
-  [/\+?\d[\d ()-]{7,}\d/g, " <phone> "],
-  [/\s+/g, " "],
+  [/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g, " <email> "],
+  [/\+?\d[\d ().-]{7,}\d/g, " <phone> "],
+  [/[\s\u200b]+/g, " "],
 ];
 function ticketText(subject, body) {
   let text = `${subject || ""} . ${body || ""}`.toLowerCase();
@@ -90,8 +98,10 @@ async function classify(subject, body, explain = false) {
   let weight = null;
   if (explain) {
     // Leave each word out in turn: how much less sure does it get?
-    const without = await logits(tokens.map((_, i) => wrap(groups.filter((_, j) => j !== i))));
-    weight = without.map((p) => probs[best] - p[best]);
+    // The whole ticket goes along: the 8-bit model scales its numbers to the batch, so only
+    // answers from the same batch can be compared this finely.
+    const [whole, ...without] = await logits([wrap(groups), ...tokens.map((_, i) => wrap(groups.filter((_, j) => j !== i)))]);
+    weight = without.map((p) => whole[best] - p[best]);
   }
   return { tokens, probs, best, weight };
 }
@@ -187,7 +197,7 @@ $("squares").addEventListener("click", (e) => { const b = e.target.closest(".sq"
 try {
   const vocab = await fetch("model/vocab.json").then((r) => r.json());
   vocab.forEach((w, i) => index.set(w, i));
-  ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+  ort.env.wasm.wasmPaths = new URL("ort/", location.href).href;
   ort.env.wasm.numThreads = 1;
   session = await ort.InferenceSession.create("model/model.onnx", { executionProviders: ["wasm"] });
   await update();

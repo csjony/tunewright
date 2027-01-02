@@ -54,7 +54,7 @@ def export_onnx(
     model_dir: str | Path,
     out_dir: str | Path,
     check_texts: list[str],
-    max_length: int = 96,
+    max_length: int | None = None,
     review_below: float = 0.6,
     tolerance: float = 1e-4,
     int8: bool = False,
@@ -69,6 +69,7 @@ def export_onnx(
     model_dir, out = Path(model_dir), Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     tokenizer = AutoTokenizer.from_pretrained(model_dir)
+    max_length = max_length or int(tokenizer.model_max_length)
     # The eager attention path traces to plain matrix products that every runtime supports.
     model = AutoModelForSequenceClassification.from_pretrained(model_dir, attn_implementation="eager").eval()
     wrapped = _LogitsOnly(model).eval()

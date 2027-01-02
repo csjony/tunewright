@@ -7,9 +7,10 @@ import pandas as pd
 import pytest
 import torch
 
+from tunewright.evaluate import routed_alone
 from tunewright.evaluate import run as run_eval
 from tunewright.predict import Classifier
-from tunewright.serve import create_app
+from tunewright.serve import app_from_env, create_app
 from tunewright.train import trim
 
 pytestmark = pytest.mark.slow
@@ -66,7 +67,7 @@ def test_classify_single_and_batch(
     )
     assert one.status_code == 200
     [result] = one.get_json()["results"]
-    assert set(result) == {"category", "confidence", "needs_review", "scores"}
+    assert set(result) == {"category", "confidence", "needs_review", "scores", "truncated"}
     assert result["category"] in result["scores"]
 
     # Through the API, tickets get the same answer as calling the model directly,
@@ -95,12 +96,59 @@ def test_low_confidence_is_flagged_for_review(client: Any) -> None:
         ({"subject": 3}, "must be strings"),
         ({"body": "<p></p>"}, "no text"),
         ({"body": "x" * 6000}, "longer than"),
+        (None, "JSON object"),
     ],
 )
 def test_bad_requests(client: Any, payload: Any, message: str) -> None:
     res = client.post("/v1/classify", json=payload, headers={"x-api-key": "secret"})
     assert res.status_code == 400
     assert message in res.get_json()["error"]
+
+
+def test_a_full_batch_in_any_script_fits(client: Any) -> None:
+    batch = {"tickets": [{"body": "\u0995 " * 2500}] * 32}  # Bengali: six bytes a letter in this JSON
+    res = client.post("/v1/classify", json=batch, headers={"x-api-key": "secret"})
+    assert res.status_code == 200
+    # Far more than is read, and the answer says so.
+    assert all(r["truncated"] for r in res.get_json()["results"])
+    short = client.post("/v1/classify", json={"body": "my card was charged twice"}, headers={"x-api-key": "secret"})
+    assert short.get_json()["results"][0]["truncated"] is False
+
+
+def test_every_refusal_is_json(client: Any) -> None:
+    headers = {"x-api-key": "secret"}
+    for res, status in [
+        (client.get("/nope"), 404),
+        (client.get("/v1/classify", headers=headers), 405),
+        (client.post("/v1/classify", data=b"x" * 2_000_000, content_type="application/json", headers=headers), 413),
+    ]:
+        assert res.status_code == status
+        assert res.get_json()["error"]
+
+
+def test_will_not_start_open_by_accident(trained: tuple[Path, dict[str, Any]], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TUNEWRIGHT_MODEL_DIR", str(trained[0] / "model"))
+    monkeypatch.delenv("TUNEWRIGHT_API_KEY", raising=False)
+    monkeypatch.delenv("TUNEWRIGHT_OPEN", raising=False)
+    with pytest.raises(SystemExit, match="TUNEWRIGHT_API_KEY"):
+        app_from_env()
+    monkeypatch.setenv("TUNEWRIGHT_OPEN", "1")
+    assert app_from_env().test_client().post("/v1/classify", json={"body": "where is my parcel"}).status_code == 200
+
+
+def test_reads_as_much_of_a_ticket_as_training_did(sample_frame: pd.DataFrame, tmp_path: Path) -> None:
+    from tunewright.train import TrainConfig, train
+
+    train(sample_frame.head(200), TrainConfig(epochs=1, max_length=24), tmp_path)
+    clf = Classifier(tmp_path / "model")
+    assert clf.max_length == 24
+    assert [p.truncated for p in clf.predict(["card " * 22, "card " * 23])] == [False, True]
+
+
+def test_what_the_review_threshold_buys() -> None:
+    got = routed_alone([True, False, True, True], [0.9, 0.7, 0.5, 0.6], review_below=0.6)
+    assert got == {"review_below": 0.6, "share": 0.75, "accuracy": pytest.approx(2 / 3)}
+    assert routed_alone([True], [0.1], 0.6)["accuracy"] == 0.0
 
 
 def test_requires_api_key(client: Any) -> None:

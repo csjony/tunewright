@@ -69,7 +69,7 @@ def build_tiny_tokenizer(texts: Iterable[str], vocab_size: int = 4000, min_count
 
 
 def load_base(
-    base: str, labels: Sequence[str], train_texts: Iterable[str] | None = None
+    base: str, labels: Sequence[str], train_texts: Iterable[str] | None = None, revision: str | None = None
 ) -> tuple[PreTrainedModel, PreTrainedTokenizerBase]:
     id2label = dict(enumerate(labels))
     label2id = {label: i for i, label in id2label.items()}
@@ -90,9 +90,9 @@ def load_base(
             pad_token_id=tiny_tok.pad_token_id,
         )
         return BertForSequenceClassification(config), tiny_tok
-    tokenizer: PreTrainedTokenizerBase = AutoTokenizer.from_pretrained(base)
+    tokenizer: PreTrainedTokenizerBase = AutoTokenizer.from_pretrained(base, revision=revision)
     model = AutoModelForSequenceClassification.from_pretrained(
-        base, num_labels=len(labels), id2label=id2label, label2id=label2id
+        base, revision=revision, num_labels=len(labels), id2label=id2label, label2id=label2id
     )
     return model, tokenizer
 
